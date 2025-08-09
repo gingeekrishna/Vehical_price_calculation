@@ -1,0 +1,38 @@
+# Machine learning specific dependencies
+
+# Deep learning frameworks
+torch==2.1.1
+tensorflow==2.14.0
+
+# Advanced ML libraries
+lightgbm==4.1.0
+catboost==1.2.2
+
+# Feature engineering
+feature-engine==1.6.2
+
+# Model interpretation
+shap==0.43.0
+lime==0.2.0.1
+
+# Hyperparameter optimization
+optuna==3.4.0
+hyperopt==0.2.7
+
+# MLOps
+mlflow==2.8.1
+wandb==0.16.0
+
+# Additional data processing
+dask==2023.11.0
+polars==0.19.14
+
+# Visualization
+plotly==5.17.0
+
+# Time series
+statsmodels==0.14.0
+
+# Text processing (if needed for descriptions)
+nltk==3.8.1
+spacy==3.7.2

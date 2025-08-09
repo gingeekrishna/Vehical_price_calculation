@@ -1,0 +1,21 @@
+# Kubernetes operator dependencies
+
+# Kopf - Kubernetes operator framework
+kopf==1.37.1
+
+# Kubernetes Python client
+kubernetes==28.1.0
+
+# Additional async libraries
+aiohttp==3.9.1
+aiofiles==23.2.1
+
+# YAML processing
+ruamel.yaml==0.18.5
+
+# Logging
+colorlog==6.8.0
+
+# Utilities for operators
+tenacity==8.2.3
+croniter==2.0.1

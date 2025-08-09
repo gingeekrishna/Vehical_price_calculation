@@ -1,0 +1,229 @@
+# Default values for vehicle-prediction
+# This is a YAML-formatted file
+
+# Global configuration
+global:
+  imageRegistry: ""
+  storageClass: ""
+
+# Application configuration
+app:
+  name: vehicle-prediction
+  version: "1.0.0"
+  
+image:
+  repository: vehicle-prediction/api
+  tag: "latest"
+  pullPolicy: IfNotPresent
+
+# Service configuration
+service:
+  type: ClusterIP
+  port: 80
+  targetPort: 8000
+
+# Ingress configuration
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    nginx.ingress.kubernetes.io/ssl-redirect: "false"
+  hosts:
+    - host: vehicle-prediction.local
+      paths:
+        - path: /
+          pathType: Prefix
+  tls: []
+
+# Deployment configuration
+replicaCount: 2
+
+autoscaling:
+  enabled: true
+  minReplicas: 2
+  maxReplicas: 10
+  targetCPUUtilizationPercentage: 70
+  targetMemoryUtilizationPercentage: 80
+
+# Resource limits
+resources:
+  limits:
+    cpu: 500m
+    memory: 512Mi
+  requests:
+    cpu: 100m
+    memory: 256Mi
+
+# Node selection
+nodeSelector: {}
+tolerations: []
+affinity: {}
+
+# Security context
+securityContext:
+  fsGroup: 2000
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+
+# Liveness and readiness probes
+livenessProbe:
+  httpGet:
+    path: /health
+    port: http
+  initialDelaySeconds: 30
+  periodSeconds: 10
+
+readinessProbe:
+  httpGet:
+    path: /health
+    port: http
+  initialDelaySeconds: 5
+  periodSeconds: 5
+
+# Environment variables
+env:
+  - name: ENVIRONMENT
+    value: "production"
+  - name: LOG_LEVEL
+    value: "INFO"
+
+# ConfigMap and Secret mounts
+configMap:
+  enabled: true
+  data:
+    app.yaml: |
+      debug: false
+      api_prefix: "/api/v1"
+      cors_origins: ["*"]
+
+secrets:
+  enabled: true
+  data: {}
+
+# Database configuration (external)
+database:
+  host: ""
+  port: 5432
+  name: vehicle_prediction
+  username: vehicle_admin
+  existingSecret: "vehicle-prediction-db-secret"
+  secretKey: "password"
+
+# Redis configuration (external) 
+redis:
+  host: ""
+  port: 6379
+  existingSecret: "vehicle-prediction-redis-secret"
+  secretKey: "auth-token"
+
+# AWS configuration
+aws:
+  region: us-east-1
+  s3:
+    modelsBucket: ""
+    dataBucket: ""
+  serviceAccount:
+    create: true
+    annotations: {}
+    name: ""
+
+# ML Model Operator
+operator:
+  enabled: true
+  image:
+    repository: vehicle-prediction/operator
+    tag: "latest"
+  resources:
+    limits:
+      cpu: 200m
+      memory: 256Mi
+    requests:
+      cpu: 50m
+      memory: 128Mi
+
+# Monitoring configuration
+monitoring:
+  enabled: true
+  prometheus:
+    enabled: true
+    scrapeInterval: 30s
+  grafana:
+    enabled: true
+    adminPassword: "admin123"
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+    path: /metrics
+
+# Logging configuration
+logging:
+  enabled: true
+  level: INFO
+  format: json
+
+# Backup configuration
+backup:
+  enabled: false
+  schedule: "0 2 * * *"
+  retention: "7d"
+
+# Network policies
+networkPolicy:
+  enabled: true
+  ingress:
+    enabled: true
+  egress:
+    enabled: true
+
+# Pod disruption budget
+podDisruptionBudget:
+  enabled: true
+  minAvailable: 1
+
+# RBAC
+rbac:
+  create: true
+
+# Service account
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+
+# Custom Resource Definitions
+customResources:
+  enabled: true
+
+# Jobs for model training
+jobs:
+  modelTraining:
+    enabled: false
+    schedule: "0 3 * * 0"  # Weekly on Sunday at 3 AM
+    image:
+      repository: vehicle-prediction/ml-service
+      tag: "latest"
+    resources:
+      limits:
+        cpu: 2
+        memory: 4Gi
+      requests:
+        cpu: 1
+        memory: 2Gi
+
+# Development tools
+development:
+  enabled: false
+  jupyter:
+    enabled: false
+  dashboard:
+    enabled: false
+
+# Feature flags
+features:
+  batchPrediction: true
+  modelVersioning: true
+  abTesting: false
+  realTimeTraining: false

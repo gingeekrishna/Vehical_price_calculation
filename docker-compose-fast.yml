@@ -1,0 +1,71 @@
+# Vehicle Price Prediction Platform - Fast Development Setup
+# Simplified Docker Compose for quick startup
+
+services:
+  # PostgreSQL Database (lightweight)
+  postgres:
+    image: postgres:15-alpine
+    container_name: vehicle-prediction-db
+    environment:
+      POSTGRES_DB: vehicle_prediction
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres123
+      POSTGRES_HOST_AUTH_METHOD: trust
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  # Redis Cache (lightweight)
+  redis:
+    image: redis:7-alpine
+    container_name: vehicle-prediction-cache
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    restart: unless-stopped
+
+  # FastAPI service (no build required)
+  api:
+    image: python:3.9-slim
+    container_name: vehicle-prediction-api
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://postgres:postgres123@postgres:5432/vehicle_prediction
+      - REDIS_URL=redis://redis:6379
+      - MODEL_BUCKET=vehicle-models
+      - AWS_REGION=us-east-1
+      - PYTHONPATH=/app
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - ./:/app
+    working_dir: /app
+    command: >
+      bash -c "
+      echo 'Installing dependencies...' &&
+      pip install --no-cache-dir fastapi uvicorn[standard] sqlalchemy psycopg2-binary redis pydantic python-multipart &&
+      echo 'Starting API server...' &&
+      python -m uvicorn src.api.main:app --host 0.0.0.0 --port 8000 --reload
+      "
+    restart: unless-stopped
+
+volumes:
+  postgres_data:
+  redis_data:

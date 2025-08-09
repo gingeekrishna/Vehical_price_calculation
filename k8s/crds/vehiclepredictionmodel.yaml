@@ -1,0 +1,156 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: vehiclepredictionmodels.ml.vehicleprice.io
+  annotations:
+    description: "Custom resource for managing vehicle price prediction models"
+spec:
+  group: ml.vehicleprice.io
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            properties:
+              modelName:
+                type: string
+                description: "Name of the ML model"
+              modelType:
+                type: string
+                enum: ["random_forest", "xgboost", "linear_regression", "neural_network"]
+                description: "Type of machine learning algorithm"
+              version:
+                type: string
+                description: "Model version"
+              training:
+                type: object
+                properties:
+                  dataSource:
+                    type: object
+                    properties:
+                      s3Bucket:
+                        type: string
+                      s3Key:
+                        type: string
+                      format:
+                        type: string
+                        enum: ["csv", "parquet", "json"]
+                  schedule:
+                    type: string
+                    description: "Cron schedule for retraining"
+                  autoRetrain:
+                    type: boolean
+                    default: false
+                  hyperparameters:
+                    type: object
+                    additionalProperties:
+                      type: string
+              deployment:
+                type: object
+                properties:
+                  replicas:
+                    type: integer
+                    minimum: 1
+                    maximum: 10
+                    default: 2
+                  resources:
+                    type: object
+                    properties:
+                      requests:
+                        type: object
+                        properties:
+                          cpu:
+                            type: string
+                            default: "100m"
+                          memory:
+                            type: string
+                            default: "256Mi"
+                      limits:
+                        type: object
+                        properties:
+                          cpu:
+                            type: string
+                            default: "500m"
+                          memory:
+                            type: string
+                            default: "512Mi"
+                  strategy:
+                    type: string
+                    enum: ["blue-green", "rolling", "canary"]
+                    default: "rolling"
+              monitoring:
+                type: object
+                properties:
+                  enabled:
+                    type: boolean
+                    default: true
+                  metricsPath:
+                    type: string
+                    default: "/metrics"
+                  alerting:
+                    type: object
+                    properties:
+                      accuracyThreshold:
+                        type: number
+                        minimum: 0
+                        maximum: 1
+                        default: 0.8
+                      latencyThreshold:
+                        type: string
+                        default: "100ms"
+            required:
+            - modelName
+            - modelType
+            - version
+          status:
+            type: object
+            properties:
+              phase:
+                type: string
+                enum: ["Pending", "Training", "Ready", "Failed", "Updating"]
+              conditions:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    type:
+                      type: string
+                    status:
+                      type: string
+                      enum: ["True", "False", "Unknown"]
+                    lastTransitionTime:
+                      type: string
+                      format: date-time
+                    reason:
+                      type: string
+                    message:
+                      type: string
+              accuracy:
+                type: number
+                minimum: 0
+                maximum: 1
+              lastTrained:
+                type: string
+                format: date-time
+              modelUrl:
+                type: string
+              deployedReplicas:
+                type: integer
+    subresources:
+      status: {}
+      scale:
+        specReplicasPath: .spec.deployment.replicas
+        statusReplicasPath: .status.deployedReplicas
+  scope: Namespaced
+  names:
+    plural: vehiclepredictionmodels
+    singular: vehiclepredictionmodel
+    kind: VehiclePredictionModel
+    shortNames:
+    - vpm
+    - vpmodels
