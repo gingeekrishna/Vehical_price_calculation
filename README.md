@@ -450,6 +450,124 @@ curl http://localhost:8000/reference/fuel-types
 - Centralized logging with ELK stack
 - Custom Grafana dashboards
 
+## 📊 Monitoring & Alerting
+
+The platform includes a comprehensive monitoring and alerting system with **application error alerts** and **Kubernetes infrastructure alerts**.
+
+### 🚨 Alert Configuration
+
+#### Application Error Alerts
+- **HighAPIErrorRate**: API error rate > 5% (Critical)
+- **ApplicationDown**: Service unavailable (Critical)
+- **HighPredictionErrorRate**: ML prediction failures > 10% (Warning)
+- **HighAPILatency**: 95th percentile > 2 seconds (Warning)
+- **DatabaseConnectionErrors**: Database connectivity issues (Critical)
+- **AuthenticationFailures**: High auth failure rate (Warning)
+- **ModelAccuracyDrop**: Model accuracy below 85% (Warning)
+- **RedisCacheHitRateLow**: Cache hit rate < 80% (Warning)
+
+#### Kubernetes Infrastructure Alerts
+- **PodCrashLooping**: Continuous pod restarts (Critical)
+- **NodeNotReady**: Node unavailable > 10 minutes (Critical)
+- **PodOOMKilled**: Out of memory kills (Warning)
+- **HighCPUUsage**: Container CPU > 90% (Warning)
+- **HighMemoryUsage**: Container memory > 90% (Warning)
+- **VolumeOutOfDiskSpace**: Volume < 3% free space (Critical)
+- **DeploymentReplicasMismatch**: Replica count mismatch (Warning)
+- **VehiclePredictionModelFailed**: Custom model deployment failures (Critical)
+- **OperatorDown**: Vehicle prediction operator unavailable (Critical)
+
+### 📧 Notification Channels
+
+#### Multi-Channel Alert Routing
+- **Critical Alerts**: Email + Slack + PagerDuty (< 10 seconds)
+- **Application Errors**: Email + Slack to App Team (30 seconds)
+- **Infrastructure Issues**: Email + Slack to Infra Team (1 minute)
+- **Security Alerts**: Email + Slack to Security Team (5 seconds)
+- **Model Performance**: Email to ML Team (2 minutes)
+
+#### Notification Templates
+- **Email**: HTML formatted with runbook links
+- **Slack**: Rich formatting with emoji indicators
+- **PagerDuty**: Critical alert escalation
+- **Microsoft Teams**: Enterprise team notifications
+
+### 🎯 Alert Management Features
+
+#### Intelligent Alert Grouping
+- Group by service, namespace, and alert type
+- Reduce noise with smart inhibition rules
+- Suppress warnings when critical alerts are active
+
+#### Escalation Policies
+- **Severity-based routing**: Critical vs Warning alerts
+- **Time-based escalation**: Auto-escalate unacknowledged alerts
+- **Team-specific channels**: Route to responsible teams
+
+### 📈 Monitoring Stack
+
+```bash
+# Deploy complete monitoring stack
+kubectl apply -f monitoring/k8s-monitoring-stack.yaml
+
+# Access Grafana dashboard
+kubectl port-forward svc/grafana 3000:3000 -n monitoring
+# Visit http://localhost:3000 (admin/admin123)
+```
+
+#### Components Deployed
+- **Prometheus**: Metrics collection and alerting
+- **AlertManager**: Multi-channel alert routing and notifications
+- **Grafana**: Real-time dashboards and visualizations
+- **Custom Rules**: 25+ application and infrastructure alerts
+
+#### Key Dashboards
+- **API Performance**: Request rate, error rate, latency percentiles
+- **Infrastructure Health**: Pod status, node health, resource usage
+- **Model Performance**: Prediction accuracy, request volume
+- **Cache Performance**: Redis hit rate, connection status
+
+### 🔧 Configuration Files
+
+```
+monitoring/
+├── prometheus/
+│   ├── application-alerts.yml      # 15+ application error alerts
+│   ├── kubernetes-alerts.yml       # 20+ infrastructure alerts  
+│   └── prometheus.yml              # Prometheus configuration
+├── alertmanager/
+│   ├── alertmanager.yml            # Multi-channel routing
+│   └── templates.tmpl              # Custom notification templates
+├── grafana/
+│   └── dashboard.json              # Comprehensive monitoring dashboard
+├── k8s-monitoring-stack.yaml       # Complete Kubernetes deployment
+└── README.md                       # Detailed setup guide
+```
+
+### ⚡ Quick Alert Testing
+
+```bash
+# Test critical alert (API down simulation)
+kubectl scale deployment vehicle-prediction-api --replicas=0
+
+# Test resource alert (high CPU simulation)  
+kubectl exec -it api-pod -- stress --cpu 4 --timeout 300s
+
+# Test custom alert (model failure simulation)
+kubectl patch vehiclepredictionmodel test-model --type='merge' -p='{"status":{"phase":"Failed"}}'
+```
+
+### 📋 Alert Runbooks
+
+Each alert includes detailed runbooks with:
+- **Immediate actions**: First response steps
+- **Investigation guides**: Debugging procedures  
+- **Resolution steps**: Problem-solving workflows
+- **Escalation paths**: When and how to escalate
+- **Contact information**: Relevant team contacts
+
+Links: `https://github.com/gingeekrishna/Vehical_price_calculation/wiki/runbooks/`
+
 ## 🧪 Testing
 
 ```bash

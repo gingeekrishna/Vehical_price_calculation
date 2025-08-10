@@ -1,0 +1,125 @@
+# Vehicle Price Prediction Platform - Alert Notification Templates
+# Custom templates for AlertManager notifications
+
+{{ define "vehicle_prediction.title" }}
+[{{ .Status | toUpper }}{{ if eq .Status "firing" }}:{{ .Alerts.Firing | len }}{{ end }}] Vehicle Prediction Platform Alert
+{{ end }}
+
+{{ define "vehicle_prediction.description" }}
+{{ range .Alerts -}}
+**Alert:** {{ .Annotations.summary }}
+**Description:** {{ .Annotations.description }}
+**Service:** {{ .Labels.service }}
+**Severity:** {{ .Labels.severity }}
+**Alert Type:** {{ .Labels.alert_type }}
+**Started:** {{ .StartsAt }}
+{{ if .Annotations.runbook_url }}**Runbook:** {{ .Annotations.runbook_url }}{{ end }}
+
+**Labels:**
+{{ range .Labels.SortedPairs }}  {{ .Name }}: {{ .Value }}
+{{ end }}
+---
+{{ end }}
+{{ end }}
+
+{{ define "slack.vehicle_prediction.text" }}
+{{ if eq .Status "firing" }}🔥{{ else }}✅{{ end }} **{{ template "vehicle_prediction.title" . }}**
+
+{{ range .Alerts -}}
+{{ if eq .Status "firing" }}🚨{{ else }}✅{{ end }} **{{ .Annotations.summary }}**
+**Service:** {{ .Labels.service }}
+**Type:** {{ .Labels.alert_type }}
+**Description:** {{ .Annotations.description }}
+{{ if .Annotations.runbook_url }}
+**Runbook:** {{ .Annotations.runbook_url }}
+{{ end }}
+{{ end }}
+{{ end }}
+
+{{ define "email.vehicle_prediction.subject" }}
+{{ template "vehicle_prediction.title" . }}
+{{ end }}
+
+{{ define "email.vehicle_prediction.body" }}
+<!DOCTYPE html>
+<html>
+<head>
+    <style>
+        body { font-family: Arial, sans-serif; line-height: 1.6; color: #333; }
+        .alert-header { background-color: {{ if eq .Status "firing" }}#d32f2f{{ else }}#4caf50{{ end }}; color: white; padding: 20px; border-radius: 5px; }
+        .alert-body { padding: 20px; background-color: #f5f5f5; border-radius: 5px; margin-top: 10px; }
+        .alert-item { background-color: white; padding: 15px; margin: 10px 0; border-left: 4px solid {{ if eq .Status "firing" }}#d32f2f{{ else }}#4caf50{{ end }}; }
+        .label { font-weight: bold; color: #666; }
+        .value { margin-left: 10px; }
+        .runbook-link { background-color: #2196f3; color: white; padding: 8px 16px; text-decoration: none; border-radius: 3px; }
+    </style>
+</head>
+<body>
+    <div class="alert-header">
+        <h2>{{ if eq .Status "firing" }}🚨{{ else }}✅{{ end }} Vehicle Prediction Platform Alert</h2>
+        <p>Status: {{ .Status | toUpper }} | Time: {{ .GroupLabels.alertname }} | Count: {{ .Alerts | len }}</p>
+    </div>
+    
+    <div class="alert-body">
+        {{ range .Alerts }}
+        <div class="alert-item">
+            <h3>{{ .Annotations.summary }}</h3>
+            <p><span class="label">Description:</span><span class="value">{{ .Annotations.description }}</span></p>
+            <p><span class="label">Service:</span><span class="value">{{ .Labels.service }}</span></p>
+            <p><span class="label">Severity:</span><span class="value">{{ .Labels.severity }}</span></p>
+            <p><span class="label">Alert Type:</span><span class="value">{{ .Labels.alert_type }}</span></p>
+            <p><span class="label">Started:</span><span class="value">{{ .StartsAt }}</span></p>
+            {{ if .Annotations.runbook_url }}
+            <p><a href="{{ .Annotations.runbook_url }}" class="runbook-link">View Runbook</a></p>
+            {{ end }}
+            
+            <h4>Labels:</h4>
+            <ul>
+            {{ range .Labels.SortedPairs }}
+                <li><strong>{{ .Name }}:</strong> {{ .Value }}</li>
+            {{ end }}
+            </ul>
+        </div>
+        {{ end }}
+    </div>
+    
+    <div style="margin-top: 20px; padding: 15px; background-color: #e3f2fd; border-radius: 5px;">
+        <p><strong>Need Help?</strong></p>
+        <ul>
+            <li>Check the <a href="https://github.com/gingeekrishna/Vehical_price_calculation/wiki">Platform Wiki</a></li>
+            <li>Contact the <a href="mailto:platform-team@vehicleprediction.com">Platform Team</a></li>
+            <li>View <a href="https://grafana.vehicleprediction.com">Monitoring Dashboards</a></li>
+        </ul>
+    </div>
+</body>
+</html>
+{{ end }}
+
+{{ define "pagerduty.vehicle_prediction.description" }}
+{{ range .Alerts -}}
+{{ .Annotations.summary }} | {{ .Labels.service }} | {{ .Labels.severity }}
+{{ end }}
+{{ end }}
+
+{{ define "microsoft_teams.vehicle_prediction.text" }}
+{{ if eq .Status "firing" }}🔥{{ else }}✅{{ end }} **Vehicle Prediction Platform Alert**
+
+**Status:** {{ .Status | toUpper }}
+**Time:** {{ .CommonLabels.alertname }}
+**Count:** {{ .Alerts | len }}
+
+{{ range .Alerts -}}
+### {{ if eq .Status "firing" }}🚨{{ else }}✅{{ end }} {{ .Annotations.summary }}
+
+- **Service:** {{ .Labels.service }}
+- **Type:** {{ .Labels.alert_type }}
+- **Severity:** {{ .Labels.severity }}
+- **Description:** {{ .Annotations.description }}
+- **Started:** {{ .StartsAt }}
+{{ if .Annotations.runbook_url }}
+- **[Runbook]({{ .Annotations.runbook_url }})**
+{{ end }}
+
+---
+{{ end }}
+{{ end }}

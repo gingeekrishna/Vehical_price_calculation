@@ -1,0 +1,323 @@
+# AlertManager Configuration for Vehicle Price Prediction Platform
+# Handles alert routing, grouping, inhibition, and notification
+
+global:
+  # SMTP settings for email notifications
+  smtp_smarthost: 'smtp.gmail.com:587'
+  smtp_from: 'alerts@vehicleprediction.com'
+  smtp_auth_username: 'alerts@vehicleprediction.com'
+  smtp_auth_password: 'your-app-password'
+  smtp_require_tls: true
+
+# Templates for alert notifications
+templates:
+  - '/etc/alertmanager/templates/*.tmpl'
+
+# Alert routing configuration
+route:
+  # Default route configuration
+  group_by: ['alertname', 'cluster', 'service']
+  group_wait: 10s
+  group_interval: 10s
+  repeat_interval: 1h
+  receiver: 'default-receiver'
+  
+  # Route tree for different alert types
+  routes:
+    # Critical alerts - immediate notification
+    - match:
+        severity: critical
+      receiver: 'critical-alerts'
+      group_wait: 10s
+      group_interval: 5m
+      repeat_interval: 15m
+      
+    # Application errors
+    - match:
+        alert_type: application_error
+      receiver: 'application-team'
+      group_by: ['alertname', 'service']
+      group_wait: 30s
+      group_interval: 5m
+      repeat_interval: 2h
+      
+    # Kubernetes infrastructure alerts
+    - match:
+        alert_type: pod_health
+      receiver: 'infrastructure-team'
+      group_by: ['alertname', 'namespace']
+      group_wait: 1m
+      group_interval: 5m
+      repeat_interval: 1h
+      
+    - match:
+        alert_type: node_health
+      receiver: 'infrastructure-team'
+      group_by: ['alertname', 'node']
+      group_wait: 30s
+      group_interval: 2m
+      repeat_interval: 30m
+      
+    # Security alerts
+    - match:
+        alert_type: security
+      receiver: 'security-team'
+      group_wait: 5s
+      group_interval: 1m
+      repeat_interval: 30m
+      
+    # Model performance alerts
+    - match:
+        alert_type: model_performance
+      receiver: 'ml-team'
+      group_by: ['alertname', 'model_name']
+      group_wait: 2m
+      group_interval: 10m
+      repeat_interval: 4h
+      
+    # Resource usage warnings
+    - match:
+        alert_type: resource_usage
+        severity: warning
+      receiver: 'platform-team'
+      group_wait: 5m
+      group_interval: 15m
+      repeat_interval: 6h
+
+# Inhibition rules to reduce noise
+inhibit_rules:
+  # Inhibit warning alerts if critical alert of same type is firing
+  - source_match:
+      severity: 'critical'
+    target_match:
+      severity: 'warning'
+    equal: ['alertname', 'service', 'instance']
+    
+  # Inhibit pod alerts if node is down
+  - source_match:
+      alertname: 'NodeNotReady'
+    target_match_re:
+      alertname: '^(Pod|Container).*'
+    equal: ['node']
+    
+  # Inhibit application alerts if deployment is down
+  - source_match:
+      alertname: 'ApplicationDown'
+    target_match_re:
+      alertname: '^(High.*|.*Latency|.*Error.*)'
+    equal: ['service']
+
+# Notification receivers
+receivers:
+  # Default receiver
+  - name: 'default-receiver'
+    email_configs:
+      - to: 'platform-team@vehicleprediction.com'
+        subject: '[{{ .Status | toUpper }}] Vehicle Prediction Alert'
+        body: |
+          {{ range .Alerts }}
+          **Alert:** {{ .Annotations.summary }}
+          **Description:** {{ .Annotations.description }}
+          **Severity:** {{ .Labels.severity }}
+          **Service:** {{ .Labels.service }}
+          **Started:** {{ .StartsAt }}
+          {{ if .Annotations.runbook_url }}**Runbook:** {{ .Annotations.runbook_url }}{{ end }}
+          {{ end }}
+        
+  # Critical alerts - multiple channels
+  - name: 'critical-alerts'
+    email_configs:
+      - to: 'oncall@vehicleprediction.com'
+        subject: '[CRITICAL] Vehicle Prediction Platform Alert'
+        body: |
+          🚨 **CRITICAL ALERT** 🚨
+          
+          {{ range .Alerts }}
+          **Alert:** {{ .Annotations.summary }}
+          **Description:** {{ .Annotations.description }}
+          **Service:** {{ .Labels.service }}
+          **Started:** {{ .StartsAt }}
+          {{ if .Annotations.runbook_url }}
+          **Runbook:** {{ .Annotations.runbook_url }}
+          {{ end }}
+          
+          **Labels:**
+          {{ range .Labels.SortedPairs }}  {{ .Name }}: {{ .Value }}
+          {{ end }}
+          {{ end }}
+    
+    # Slack notifications for critical alerts
+    slack_configs:
+      - api_url: 'https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK'
+        channel: '#critical-alerts'
+        title: 'Critical Alert - Vehicle Prediction Platform'
+        text: |
+          {{ range .Alerts }}
+          🚨 **{{ .Annotations.summary }}**
+          
+          **Description:** {{ .Annotations.description }}
+          **Service:** {{ .Labels.service }}
+          **Severity:** {{ .Labels.severity }}
+          {{ if .Annotations.runbook_url }}
+          **Runbook:** {{ .Annotations.runbook_url }}
+          {{ end }}
+          {{ end }}
+        
+    # PagerDuty integration for critical alerts
+    pagerduty_configs:
+      - routing_key: 'your-pagerduty-integration-key'
+        description: '{{ range .Alerts }}{{ .Annotations.summary }}{{ end }}'
+        details:
+          service: '{{ range .Alerts }}{{ .Labels.service }}{{ end }}'
+          severity: '{{ range .Alerts }}{{ .Labels.severity }}{{ end }}'
+          alert_type: '{{ range .Alerts }}{{ .Labels.alert_type }}{{ end }}'
+          
+  # Application team notifications
+  - name: 'application-team'
+    email_configs:
+      - to: 'app-team@vehicleprediction.com'
+        subject: '[{{ .Status | toUpper }}] Application Alert - {{ range .Alerts }}{{ .Labels.service }}{{ end }}'
+        body: |
+          **Application Alert**
+          
+          {{ range .Alerts }}
+          **Alert:** {{ .Annotations.summary }}
+          **Description:** {{ .Annotations.description }}
+          **Service:** {{ .Labels.service }}
+          **Alert Type:** {{ .Labels.alert_type }}
+          **Started:** {{ .StartsAt }}
+          {{ if .Annotations.runbook_url }}
+          **Runbook:** {{ .Annotations.runbook_url }}
+          {{ end }}
+          {{ end }}
+    
+    slack_configs:
+      - api_url: 'https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK'
+        channel: '#app-alerts'
+        title: 'Application Alert'
+        text: |
+          {{ range .Alerts }}
+          📱 **{{ .Annotations.summary }}**
+          **Service:** {{ .Labels.service }}
+          **Description:** {{ .Annotations.description }}
+          {{ end }}
+          
+  # Infrastructure team notifications
+  - name: 'infrastructure-team'
+    email_configs:
+      - to: 'infra-team@vehicleprediction.com'
+        subject: '[{{ .Status | toUpper }}] Infrastructure Alert - Kubernetes'
+        body: |
+          **Kubernetes Infrastructure Alert**
+          
+          {{ range .Alerts }}
+          **Alert:** {{ .Annotations.summary }}
+          **Description:** {{ .Annotations.description }}
+          **Alert Type:** {{ .Labels.alert_type }}
+          **Namespace:** {{ .Labels.namespace }}
+          {{ if .Labels.node }}**Node:** {{ .Labels.node }}{{ end }}
+          {{ if .Labels.pod }}**Pod:** {{ .Labels.pod }}{{ end }}
+          **Started:** {{ .StartsAt }}
+          {{ if .Annotations.runbook_url }}
+          **Runbook:** {{ .Annotations.runbook_url }}
+          {{ end }}
+          {{ end }}
+    
+    slack_configs:
+      - api_url: 'https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK'
+        channel: '#infra-alerts'
+        title: 'Infrastructure Alert'
+        text: |
+          {{ range .Alerts }}
+          ⚙️ **{{ .Annotations.summary }}**
+          **Type:** {{ .Labels.alert_type }}
+          **Description:** {{ .Annotations.description }}
+          {{ end }}
+          
+  # Security team notifications
+  - name: 'security-team'
+    email_configs:
+      - to: 'security-team@vehicleprediction.com'
+        subject: '[SECURITY ALERT] Vehicle Prediction Platform'
+        body: |
+          🔒 **SECURITY ALERT** 🔒
+          
+          {{ range .Alerts }}
+          **Alert:** {{ .Annotations.summary }}
+          **Description:** {{ .Annotations.description }}
+          **Service:** {{ .Labels.service }}
+          **Started:** {{ .StartsAt }}
+          {{ if .Annotations.runbook_url }}
+          **Runbook:** {{ .Annotations.runbook_url }}
+          {{ end }}
+          
+          **Immediate action may be required.**
+          {{ end }}
+    
+    slack_configs:
+      - api_url: 'https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK'
+        channel: '#security-alerts'
+        title: 'Security Alert'
+        text: |
+          {{ range .Alerts }}
+          🔒 **SECURITY ALERT:** {{ .Annotations.summary }}
+          **Description:** {{ .Annotations.description }}
+          **Service:** {{ .Labels.service }}
+          {{ end }}
+          
+  # ML team notifications
+  - name: 'ml-team'
+    email_configs:
+      - to: 'ml-team@vehicleprediction.com'
+        subject: '[{{ .Status | toUpper }}] ML Model Alert'
+        body: |
+          **Machine Learning Model Alert**
+          
+          {{ range .Alerts }}
+          **Alert:** {{ .Annotations.summary }}
+          **Description:** {{ .Annotations.description }}
+          **Model:** {{ .Labels.model_name }}
+          **Service:** {{ .Labels.service }}
+          **Started:** {{ .StartsAt }}
+          {{ if .Annotations.runbook_url }}
+          **Runbook:** {{ .Annotations.runbook_url }}
+          {{ end }}
+          {{ end }}
+    
+    slack_configs:
+      - api_url: 'https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK'
+        channel: '#ml-alerts'
+        title: 'ML Model Alert'
+        text: |
+          {{ range .Alerts }}
+          🤖 **{{ .Annotations.summary }}**
+          **Model:** {{ .Labels.model_name }}
+          **Description:** {{ .Annotations.description }}
+          {{ end }}
+          
+  # Platform team notifications
+  - name: 'platform-team'
+    email_configs:
+      - to: 'platform-team@vehicleprediction.com'
+        subject: '[{{ .Status | toUpper }}] Platform Alert'
+        body: |
+          **Platform Alert**
+          
+          {{ range .Alerts }}
+          **Alert:** {{ .Annotations.summary }}
+          **Description:** {{ .Annotations.description }}
+          **Service:** {{ .Labels.service }}
+          **Alert Type:** {{ .Labels.alert_type }}
+          **Started:** {{ .StartsAt }}
+          {{ end }}
+    
+    slack_configs:
+      - api_url: 'https://hooks.slack.com/services/YOUR/SLACK/WEBHOOK'
+        channel: '#platform-alerts'
+        title: 'Platform Alert'
+        text: |
+          {{ range .Alerts }}
+          🏗️ **{{ .Annotations.summary }}**
+          **Type:** {{ .Labels.alert_type }}
+          **Description:** {{ .Annotations.description }}
+          {{ end }}

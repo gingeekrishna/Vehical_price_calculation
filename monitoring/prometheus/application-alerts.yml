@@ -1,0 +1,242 @@
+# Vehicle Price Prediction Platform - Application Alert Rules
+# Prometheus alerting rules for application-level monitoring
+
+groups:
+  - name: vehicle-prediction-app-alerts
+    rules:
+      # High Error Rate Alerts
+      - alert: HighAPIErrorRate
+        expr: |
+          (
+            rate(http_requests_total{job="vehicle-prediction-api", status=~"5.."}[5m]) /
+            rate(http_requests_total{job="vehicle-prediction-api"}[5m])
+          ) > 0.05
+        for: 2m
+        labels:
+          severity: critical
+          service: vehicle-prediction-api
+          alert_type: application_error
+        annotations:
+          summary: "High API error rate detected"
+          description: "API error rate is {{ $value | humanizePercentage }} for the last 5 minutes, which is above the 5% threshold."
+          runbook_url: "https://github.com/gingeekrishna/Vehical_price_calculation/wiki/runbooks/api-errors"
+
+      - alert: HighPredictionErrorRate
+        expr: |
+          (
+            rate(vehicle_prediction_errors_total[5m]) /
+            rate(vehicle_prediction_requests_total[5m])
+          ) > 0.10
+        for: 3m
+        labels:
+          severity: warning
+          service: prediction-engine
+          alert_type: application_error
+        annotations:
+          summary: "High prediction error rate"
+          description: "Prediction error rate is {{ $value | humanizePercentage }} over the last 5 minutes."
+          runbook_url: "https://github.com/gingeekrishna/Vehical_price_calculation/wiki/runbooks/prediction-errors"
+
+      # Latency Alerts
+      - alert: HighAPILatency
+        expr: |
+          histogram_quantile(0.95, 
+            rate(http_request_duration_seconds_bucket{job="vehicle-prediction-api"}[5m])
+          ) > 2.0
+        for: 5m
+        labels:
+          severity: warning
+          service: vehicle-prediction-api
+          alert_type: performance
+        annotations:
+          summary: "High API latency detected"
+          description: "95th percentile latency is {{ $value }}s for the last 5 minutes."
+          runbook_url: "https://github.com/gingeekrishna/Vehical_price_calculation/wiki/runbooks/latency-issues"
+
+      - alert: HighPredictionLatency
+        expr: |
+          histogram_quantile(0.90,
+            rate(vehicle_prediction_duration_seconds_bucket[5m])
+          ) > 5.0
+        for: 3m
+        labels:
+          severity: warning
+          service: prediction-engine
+          alert_type: performance
+        annotations:
+          summary: "High prediction latency"
+          description: "90th percentile prediction latency is {{ $value }}s."
+
+      # Application Health Alerts
+      - alert: ApplicationDown
+        expr: up{job="vehicle-prediction-api"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: vehicle-prediction-api
+          alert_type: availability
+        annotations:
+          summary: "Vehicle Prediction API is down"
+          description: "The Vehicle Prediction API has been down for more than 1 minute."
+          runbook_url: "https://github.com/gingeekrishna/Vehical_price_calculation/wiki/runbooks/service-down"
+
+      - alert: HealthCheckFailing
+        expr: vehicle_api_health_check == 0
+        for: 2m
+        labels:
+          severity: critical
+          service: vehicle-prediction-api
+          alert_type: health_check
+        annotations:
+          summary: "API health check failing"
+          description: "The API health check has been failing for 2 minutes."
+
+      # Database Connection Alerts
+      - alert: DatabaseConnectionErrors
+        expr: |
+          rate(database_connection_errors_total[5m]) > 0.1
+        for: 2m
+        labels:
+          severity: critical
+          service: database
+          alert_type: database_error
+        annotations:
+          summary: "High database connection error rate"
+          description: "Database connection errors: {{ $value }} errors/sec over 5 minutes."
+
+      - alert: DatabaseSlowQueries
+        expr: |
+          histogram_quantile(0.95,
+            rate(database_query_duration_seconds_bucket[5m])
+          ) > 1.0
+        for: 5m
+        labels:
+          severity: warning
+          service: database
+          alert_type: performance
+        annotations:
+          summary: "Slow database queries detected"
+          description: "95th percentile query time is {{ $value }}s."
+
+      # Model Performance Alerts
+      - alert: ModelAccuracyDrop
+        expr: vehicle_model_accuracy < 0.85
+        for: 10m
+        labels:
+          severity: warning
+          service: ml-model
+          alert_type: model_performance
+        annotations:
+          summary: "Model accuracy below threshold"
+          description: "Model accuracy dropped to {{ $value }}, below 85% threshold."
+          runbook_url: "https://github.com/gingeekrishna/Vehical_price_calculation/wiki/runbooks/model-retraining"
+
+      - alert: ModelPredictionSpike
+        expr: |
+          rate(vehicle_prediction_requests_total[5m]) > 100
+        for: 2m
+        labels:
+          severity: warning
+          service: prediction-engine
+          alert_type: traffic_spike
+        annotations:
+          summary: "High prediction request volume"
+          description: "Prediction requests: {{ $value }} requests/sec over 5 minutes."
+
+      # Cache Performance Alerts
+      - alert: RedisCacheHitRateLow
+        expr: |
+          (
+            rate(redis_cache_hits_total[5m]) /
+            (rate(redis_cache_hits_total[5m]) + rate(redis_cache_misses_total[5m]))
+          ) < 0.8
+        for: 5m
+        labels:
+          severity: warning
+          service: redis-cache
+          alert_type: cache_performance
+        annotations:
+          summary: "Low Redis cache hit rate"
+          description: "Cache hit rate is {{ $value | humanizePercentage }}, below 80% threshold."
+
+      - alert: RedisCacheDown
+        expr: up{job="redis"} == 0
+        for: 1m
+        labels:
+          severity: critical
+          service: redis-cache
+          alert_type: availability
+        annotations:
+          summary: "Redis cache is down"
+          description: "Redis cache has been unavailable for more than 1 minute."
+
+      # Rate Limiting Alerts
+      - alert: RateLimitExceeded
+        expr: |
+          rate(api_rate_limit_exceeded_total[5m]) > 10
+        for: 2m
+        labels:
+          severity: warning
+          service: api-gateway
+          alert_type: rate_limiting
+        annotations:
+          summary: "High rate limit violations"
+          description: "Rate limit exceeded {{ $value }} times/sec over 5 minutes."
+
+      # Authentication Alerts
+      - alert: AuthenticationFailures
+        expr: |
+          rate(authentication_failures_total[5m]) > 5
+        for: 3m
+        labels:
+          severity: warning
+          service: authentication
+          alert_type: security
+        annotations:
+          summary: "High authentication failure rate"
+          description: "Authentication failures: {{ $value }} failures/sec over 5 minutes."
+          runbook_url: "https://github.com/gingeekrishna/Vehical_price_calculation/wiki/runbooks/security-incidents"
+
+      # Batch Processing Alerts
+      - alert: BatchProcessingFailures
+        expr: |
+          rate(batch_processing_failures_total[10m]) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+          service: batch-processor
+          alert_type: batch_processing
+        annotations:
+          summary: "Batch processing failures detected"
+          description: "Batch processing failure rate: {{ $value }} failures/sec."
+
+      # Memory and Resource Alerts
+      - alert: HighMemoryUsage
+        expr: |
+          (
+            container_memory_usage_bytes{container="vehicle-prediction-api"} /
+            container_spec_memory_limit_bytes{container="vehicle-prediction-api"}
+          ) > 0.9
+        for: 5m
+        labels:
+          severity: warning
+          service: vehicle-prediction-api
+          alert_type: resource_usage
+        annotations:
+          summary: "High memory usage"
+          description: "Memory usage is {{ $value | humanizePercentage }} of limit."
+
+      - alert: FileDescriptorUsageHigh
+        expr: |
+          (
+            process_open_fds{job="vehicle-prediction-api"} /
+            process_max_fds{job="vehicle-prediction-api"}
+          ) > 0.8
+        for: 3m
+        labels:
+          severity: warning
+          service: vehicle-prediction-api
+          alert_type: resource_usage
+        annotations:
+          summary: "High file descriptor usage"
+          description: "File descriptor usage is {{ $value | humanizePercentage }} of limit."
