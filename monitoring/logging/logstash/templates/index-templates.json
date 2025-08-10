@@ -1,0 +1,209 @@
+{
+  "app-logs-template": {
+    "index_patterns": ["vehicle-prediction-app-logs-*"],
+    "settings": {
+      "number_of_shards": 2,
+      "number_of_replicas": 1,
+      "index.lifecycle.name": "vehicle-prediction-logs-policy",
+      "index.lifecycle.rollover_alias": "vehicle-prediction-app-logs"
+    },
+    "mappings": {
+      "properties": {
+        "@timestamp": { "type": "date" },
+        "timestamp": { "type": "date" },
+        "level": { "type": "keyword" },
+        "logger": { "type": "keyword" },
+        "service": { "type": "keyword" },
+        "environment": { "type": "keyword" },
+        "version": { "type": "keyword" },
+        "correlation_id": { "type": "keyword" },
+        "request_id": { "type": "keyword" },
+        "user_id": { "type": "keyword" },
+        "session_id": { "type": "keyword" },
+        "api_endpoint": { "type": "keyword" },
+        "http_method": { "type": "keyword" },
+        "http_status": { "type": "integer" },
+        "response_time": { "type": "float" },
+        "prediction_model": { "type": "keyword" },
+        "prediction_accuracy": { "type": "float" },
+        "prediction_confidence": { "type": "float" },
+        "predicted_price": { "type": "float" },
+        "processing_time": { "type": "float" },
+        "error_type": { "type": "keyword" },
+        "error_code": { "type": "keyword" },
+        "error_message": { "type": "text" },
+        "stack_trace": { "type": "text" },
+        "database_operation": { "type": "keyword" },
+        "database_table": { "type": "keyword" },
+        "cache_operation": { "type": "keyword" },
+        "cache_key": { "type": "keyword" },
+        "cache_hit": { "type": "boolean" },
+        "security_event_type": { "type": "keyword" },
+        "vehicle_make": { "type": "keyword" },
+        "vehicle_model": { "type": "keyword" },
+        "vehicle_year": { "type": "integer" },
+        "confidence_level": { "type": "keyword" },
+        "log_category": { "type": "keyword" },
+        "message": { 
+          "type": "text",
+          "fields": {
+            "keyword": { "type": "keyword", "ignore_above": 256 }
+          }
+        }
+      }
+    }
+  },
+  
+  "k8s-logs-template": {
+    "index_patterns": ["vehicle-prediction-k8s-logs-*"],
+    "settings": {
+      "number_of_shards": 2,
+      "number_of_replicas": 1,
+      "index.lifecycle.name": "vehicle-prediction-logs-policy",
+      "index.lifecycle.rollover_alias": "vehicle-prediction-k8s-logs"
+    },
+    "mappings": {
+      "properties": {
+        "@timestamp": { "type": "date" },
+        "timestamp": { "type": "date" },
+        "level": { "type": "keyword" },
+        "log": { "type": "text" },
+        "stream": { "type": "keyword" },
+        "kubernetes": {
+          "properties": {
+            "namespace_name": { "type": "keyword" },
+            "pod_name": { "type": "keyword" },
+            "container_name": { "type": "keyword" },
+            "container_id": { "type": "keyword" },
+            "docker_id": { "type": "keyword" },
+            "host": { "type": "keyword" },
+            "labels": {
+              "properties": {
+                "app": { "type": "keyword" },
+                "version": { "type": "keyword" },
+                "component": { "type": "keyword" },
+                "tier": { "type": "keyword" }
+              }
+            },
+            "annotations": {
+              "type": "object",
+              "enabled": false
+            }
+          }
+        },
+        "k8s_namespace": { "type": "keyword" },
+        "container": { "type": "keyword" },
+        "pod": { "type": "keyword" },
+        "log_category": { "type": "keyword" },
+        "environment": { "type": "keyword" },
+        "cluster_name": { "type": "keyword" },
+        "message": { 
+          "type": "text",
+          "fields": {
+            "keyword": { "type": "keyword", "ignore_above": 256 }
+          }
+        }
+      }
+    }
+  },
+  
+  "node-logs-template": {
+    "index_patterns": ["vehicle-prediction-node-logs-*"],
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 1,
+      "index.lifecycle.name": "vehicle-prediction-logs-policy",
+      "index.lifecycle.rollover_alias": "vehicle-prediction-node-logs"
+    },
+    "mappings": {
+      "properties": {
+        "@timestamp": { "type": "date" },
+        "timestamp": { "type": "date" },
+        "hostname": { "type": "keyword" },
+        "source": { "type": "keyword" },
+        "priority": { "type": "integer" },
+        "facility": { "type": "keyword" },
+        "severity": { "type": "keyword" },
+        "program": { "type": "keyword" },
+        "pid": { "type": "integer" },
+        "systemd_unit": { "type": "keyword" },
+        "systemd_slice": { "type": "keyword" },
+        "transport": { "type": "keyword" },
+        "log_category": { "type": "keyword" },
+        "environment": { "type": "keyword" },
+        "cluster_name": { "type": "keyword" },
+        "node_name": { "type": "keyword" },
+        "message": { 
+          "type": "text",
+          "fields": {
+            "keyword": { "type": "keyword", "ignore_above": 256 }
+          }
+        }
+      }
+    }
+  },
+  
+  "cluster-logs-template": {
+    "index_patterns": ["vehicle-prediction-cluster-logs-*"],
+    "settings": {
+      "number_of_shards": 1,
+      "number_of_replicas": 1,
+      "index.lifecycle.name": "vehicle-prediction-logs-policy",
+      "index.lifecycle.rollover_alias": "vehicle-prediction-cluster-logs"
+    },
+    "mappings": {
+      "properties": {
+        "@timestamp": { "type": "date" },
+        "timestamp": { "type": "date" },
+        "level": { "type": "keyword" },
+        "component": { "type": "keyword" },
+        "source": { "type": "keyword" },
+        "verb": { "type": "keyword" },
+        "objectRef": {
+          "properties": {
+            "kind": { "type": "keyword" },
+            "namespace": { "type": "keyword" },
+            "name": { "type": "keyword" },
+            "uid": { "type": "keyword" },
+            "apiVersion": { "type": "keyword" },
+            "resourceVersion": { "type": "keyword" }
+          }
+        },
+        "user": {
+          "properties": {
+            "username": { "type": "keyword" },
+            "uid": { "type": "keyword" },
+            "groups": { "type": "keyword" }
+          }
+        },
+        "sourceIPs": { "type": "ip" },
+        "userAgent": { "type": "text" },
+        "requestURI": { "type": "keyword" },
+        "responseStatus": {
+          "properties": {
+            "metadata": { "type": "object" },
+            "code": { "type": "integer" },
+            "status": { "type": "keyword" }
+          }
+        },
+        "requestReceivedTimestamp": { "type": "date" },
+        "stageTimestamp": { "type": "date" },
+        "annotations": {
+          "properties": {
+            "authorization.k8s.io/decision": { "type": "keyword" },
+            "authorization.k8s.io/reason": { "type": "text" }
+          }
+        },
+        "log_category": { "type": "keyword" },
+        "environment": { "type": "keyword" },
+        "cluster_name": { "type": "keyword" },
+        "message": { 
+          "type": "text",
+          "fields": {
+            "keyword": { "type": "keyword", "ignore_above": 256 }
+          }
+        }
+      }
+    }
+  }
+}

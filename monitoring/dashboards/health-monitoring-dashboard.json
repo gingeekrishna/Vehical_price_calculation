@@ -1,0 +1,310 @@
+{
+  "dashboard": {
+    "id": null,
+    "title": "Vehicle Prediction Platform - Health Monitoring",
+    "tags": ["health", "monitoring", "security"],
+    "timezone": "browser",
+    "panels": [
+      {
+        "id": 1,
+        "title": "Overall System Health",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "vehicle_prediction_health_status",
+            "legendFormat": "{{component}}"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "mappings": [
+              {
+                "options": {
+                  "0": {
+                    "text": "UNHEALTHY",
+                    "color": "red"
+                  },
+                  "1": {
+                    "text": "DEGRADED", 
+                    "color": "yellow"
+                  },
+                  "2": {
+                    "text": "HEALTHY",
+                    "color": "green"
+                  }
+                },
+                "type": "value"
+              }
+            ],
+            "thresholds": {
+              "steps": [
+                {
+                  "color": "red",
+                  "value": 0
+                },
+                {
+                  "color": "yellow",
+                  "value": 1
+                },
+                {
+                  "color": "green",
+                  "value": 2
+                }
+              ]
+            }
+          }
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 0,
+          "y": 0
+        }
+      },
+      {
+        "id": 2,
+        "title": "Health Check Response Time",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "vehicle_prediction_health_check_duration_seconds",
+            "legendFormat": "{{component}} - {{check_type}}"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "s",
+            "thresholds": {
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "yellow",
+                  "value": 1
+                },
+                {
+                  "color": "red",
+                  "value": 5
+                }
+              ]
+            }
+          }
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 12,
+          "y": 0
+        }
+      },
+      {
+        "id": 3,
+        "title": "Component Health Status",
+        "type": "table",
+        "targets": [
+          {
+            "expr": "vehicle_prediction_component_health_info",
+            "legendFormat": "",
+            "format": "table"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "custom": {
+              "displayMode": "color-background",
+              "filterable": true
+            },
+            "mappings": [
+              {
+                "options": {
+                  "healthy": {
+                    "color": "green",
+                    "index": 0
+                  },
+                  "degraded": {
+                    "color": "yellow",
+                    "index": 1
+                  },
+                  "unhealthy": {
+                    "color": "red",
+                    "index": 2
+                  }
+                },
+                "type": "value"
+              }
+            ]
+          }
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 24,
+          "x": 0,
+          "y": 8
+        }
+      },
+      {
+        "id": 4,
+        "title": "Security Health Metrics",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "rate(vehicle_prediction_security_events_total[5m])",
+            "legendFormat": "{{event_type}}"
+          },
+          {
+            "expr": "vehicle_prediction_rate_limit_violations_total",
+            "legendFormat": "Rate Limit Violations"
+          },
+          {
+            "expr": "vehicle_prediction_auth_failures_total",
+            "legendFormat": "Authentication Failures"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "reqps"
+          }
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 0,
+          "y": 16
+        }
+      },
+      {
+        "id": 5,
+        "title": "System Resource Health",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "vehicle_prediction_cpu_usage_percent",
+            "legendFormat": "CPU Usage %"
+          },
+          {
+            "expr": "vehicle_prediction_memory_usage_percent", 
+            "legendFormat": "Memory Usage %"
+          },
+          {
+            "expr": "vehicle_prediction_disk_usage_percent",
+            "legendFormat": "Disk Usage %"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "percent",
+            "max": 100,
+            "thresholds": {
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "yellow",
+                  "value": 70
+                },
+                {
+                  "color": "red",
+                  "value": 90
+                }
+              ]
+            }
+          }
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 12,
+          "x": 12,
+          "y": 16
+        }
+      },
+      {
+        "id": 6,
+        "title": "Health Check Frequency",
+        "type": "timeseries",
+        "targets": [
+          {
+            "expr": "rate(vehicle_prediction_health_checks_total[1m])",
+            "legendFormat": "{{check_level}}"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "reqps"
+          }
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 0,
+          "y": 24
+        }
+      },
+      {
+        "id": 7,
+        "title": "Failed Health Checks",
+        "type": "stat",
+        "targets": [
+          {
+            "expr": "sum(rate(vehicle_prediction_health_check_failures_total[5m]))",
+            "legendFormat": "Failures/sec"
+          }
+        ],
+        "fieldConfig": {
+          "defaults": {
+            "unit": "reqps",
+            "thresholds": {
+              "steps": [
+                {
+                  "color": "green",
+                  "value": null
+                },
+                {
+                  "color": "yellow",
+                  "value": 0.1
+                },
+                {
+                  "color": "red",
+                  "value": 1
+                }
+              ]
+            }
+          }
+        },
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 8,
+          "y": 24
+        }
+      },
+      {
+        "id": 8,
+        "title": "Health Check Latency Distribution",
+        "type": "heatmap",
+        "targets": [
+          {
+            "expr": "rate(vehicle_prediction_health_check_duration_seconds_bucket[5m])",
+            "legendFormat": "{{le}}"
+          }
+        ],
+        "gridPos": {
+          "h": 8,
+          "w": 8,
+          "x": 16,
+          "y": 24
+        }
+      }
+    ],
+    "time": {
+      "from": "now-1h",
+      "to": "now"
+    },
+    "refresh": "30s",
+    "schemaVersion": 27,
+    "version": 1
+  }
+}

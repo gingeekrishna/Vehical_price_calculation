@@ -1,0 +1,88 @@
+# Elasticsearch Configuration for Vehicle Price Prediction Platform Logging
+# Optimized for POD, Node, Cluster, and Application log storage
+
+cluster.name: vehicle-prediction-logging
+
+# Node configuration
+node.name: ${HOSTNAME}
+node.roles: [master, data, ingest]
+
+# Network settings
+network.host: 0.0.0.0
+http.port: 9200
+transport.port: 9300
+
+# Discovery configuration for Kubernetes
+discovery.type: single-node
+# For multi-node setup, use:
+# discovery.seed_hosts: ["elasticsearch-0.elasticsearch", "elasticsearch-1.elasticsearch"]
+# cluster.initial_master_nodes: ["elasticsearch-0", "elasticsearch-1"]
+
+# Path settings
+path.data: /usr/share/elasticsearch/data
+path.logs: /usr/share/elasticsearch/logs
+
+# Memory settings
+bootstrap.memory_lock: true
+
+# Security settings (for production)
+xpack.security.enabled: false
+xpack.security.transport.ssl.enabled: false
+xpack.security.http.ssl.enabled: false
+
+# Monitoring
+xpack.monitoring.collection.enabled: true
+
+# Index lifecycle management
+xpack.ilm.enabled: true
+
+# Index templates for different log types
+# These will be automatically applied based on index patterns
+
+# ===========================================
+# INDEX TEMPLATE FOR APPLICATION LOGS
+# ===========================================
+# Template: vehicle-prediction-app-logs-*
+# Fields: timestamp, level, message, service, request_id, user_id, etc.
+
+# ===========================================
+# INDEX TEMPLATE FOR POD LOGS  
+# ===========================================
+# Template: vehicle-prediction-pod-logs-*
+# Fields: timestamp, namespace, pod_name, container_name, log, kubernetes metadata
+
+# ===========================================
+# INDEX TEMPLATE FOR NODE LOGS
+# ===========================================
+# Template: vehicle-prediction-node-logs-*
+# Fields: timestamp, hostname, systemd_unit, message, node metrics
+
+# ===========================================
+# INDEX TEMPLATE FOR CLUSTER LOGS
+# ===========================================
+# Template: vehicle-prediction-cluster-logs-*
+# Fields: timestamp, component, level, message, cluster events
+
+# Performance tuning
+indices.memory.index_buffer_size: 20%
+indices.memory.min_index_buffer_size: 96MB
+
+# Fielddata settings
+indices.fielddata.cache.size: 40%
+indices.breaker.fielddata.limit: 60%
+
+# Query settings
+indices.queries.cache.size: 10%
+search.max_buckets: 65536
+
+# Thread pool settings
+thread_pool.write.queue_size: 1000
+thread_pool.search.queue_size: 1000
+
+# Cluster settings
+cluster.max_shards_per_node: 2000
+action.destructive_requires_name: true
+
+# Logging levels
+logger.org.elasticsearch.discovery: DEBUG
+logger.org.elasticsearch.cluster.service: DEBUG

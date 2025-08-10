@@ -1,0 +1,80 @@
+# Kibana Configuration
+# Optimized for Vehicle Prediction Platform log visualization and analysis
+
+server.name: "kibana"
+server.host: "0.0.0.0"
+server.port: 5601
+server.basePath: ""
+
+# Elasticsearch configuration
+elasticsearch.hosts: ["http://elasticsearch:9200"]
+elasticsearch.username: "elastic"
+elasticsearch.password: "changeme"
+
+# Logging configuration
+logging.appenders.file.type: file
+logging.appenders.file.fileName: /usr/share/kibana/logs/kibana.log
+logging.appenders.file.layout.type: json
+
+logging.loggers:
+  - name: plugins.security
+    level: info
+    appenders: [file]
+  - name: elasticsearch.query
+    level: info
+    appenders: [file]
+
+logging.root.level: info
+logging.root.appenders: [file]
+
+# Advanced settings for Vehicle Prediction Platform
+xpack.reporting.enabled: true
+xpack.security.enabled: false
+xpack.monitoring.enabled: true
+
+# Custom index patterns for vehicle prediction logs
+xpack.fleet.enabled: false
+
+# Telemetry settings
+telemetry.enabled: false
+telemetry.optIn: false
+
+# Maps configuration (for geographic vehicle data if applicable)
+xpack.maps.enabled: true
+
+# Machine Learning features for log analysis
+xpack.ml.enabled: true
+
+# Alerting for critical log events
+xpack.alerting.enabled: true
+
+# Canvas for custom log dashboards
+xpack.canvas.enabled: true
+
+# Custom settings for log retention and performance
+elasticsearch.requestTimeout: 30000
+elasticsearch.shardTimeout: 30000
+elasticsearch.pingTimeout: 1500
+
+# Index lifecycle management
+xpack.ilm.enabled: true
+
+# Custom Kibana spaces for different environments
+xpack.spaces.enabled: true
+
+# Data visualization limits
+visualization.regionmap.enabled: true
+vis_type_vega.enabled: true
+
+# CSV export settings
+xpack.reporting.csv.maxSizeBytes: 104857600
+
+# Security settings (disabled for demo, enable in production)
+# xpack.security.enabled: true
+# xpack.security.encryptionKey: "your-encryption-key-here"
+# xpack.security.session.idleTimeout: "1h"
+# xpack.security.session.lifespan: "24h"
+
+# Custom dashboard settings
+newsfeed.enabled: false
+telemetry.banner: false

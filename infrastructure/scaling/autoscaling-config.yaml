@@ -1,0 +1,466 @@
+# Horizontal Pod Autoscaler Configuration for Vehicle Prediction Platform
+# Automatic scaling based on CPU, memory, and custom metrics
+
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: vehicle-prediction-api-hpa
+  namespace: vehicle-prediction
+  labels:
+    app: vehicle-prediction-api
+    component: autoscaling
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: vehicle-prediction-api
+  minReplicas: 3
+  maxReplicas: 50
+  metrics:
+  # CPU-based scaling
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+  # Memory-based scaling
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80
+  # Custom metric: API requests per second
+  - type: Pods
+    pods:
+      metric:
+        name: http_requests_per_second
+      target:
+        type: AverageValue
+        averageValue: "100"
+  # Custom metric: Prediction processing time
+  - type: Pods
+    pods:
+      metric:
+        name: prediction_processing_time_seconds
+      target:
+        type: AverageValue
+        averageValue: "2"
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 300
+      policies:
+      - type: Percent
+        value: 50
+        periodSeconds: 60
+      - type: Pods
+        value: 2
+        periodSeconds: 60
+      selectPolicy: Min
+    scaleUp:
+      stabilizationWindowSeconds: 60
+      policies:
+      - type: Percent
+        value: 100
+        periodSeconds: 30
+      - type: Pods
+        value: 4
+        periodSeconds: 30
+      selectPolicy: Max
+
+---
+# Vertical Pod Autoscaler for Resource Optimization
+apiVersion: autoscaling.k8s.io/v1
+kind: VerticalPodAutoscaler
+metadata:
+  name: vehicle-prediction-api-vpa
+  namespace: vehicle-prediction
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: vehicle-prediction-api
+  updatePolicy:
+    updateMode: "Auto"
+  resourcePolicy:
+    containerPolicies:
+    - containerName: vehicle-prediction-api
+      minAllowed:
+        cpu: 100m
+        memory: 128Mi
+      maxAllowed:
+        cpu: 2000m
+        memory: 4Gi
+      controlledResources: ["cpu", "memory"]
+      controlledValues: RequestsAndLimits
+
+---
+# Cluster Autoscaler Configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cluster-autoscaler-status
+  namespace: kube-system
+  labels:
+    app: cluster-autoscaler
+data:
+  config.yaml: |
+    # AWS EKS Cluster Autoscaler
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: cluster-autoscaler
+      namespace: kube-system
+      labels:
+        app: cluster-autoscaler
+    spec:
+      replicas: 1
+      selector:
+        matchLabels:
+          app: cluster-autoscaler
+      template:
+        metadata:
+          labels:
+            app: cluster-autoscaler
+        spec:
+          serviceAccountName: cluster-autoscaler
+          containers:
+          - image: k8s.gcr.io/autoscaling/cluster-autoscaler:v1.21.0
+            name: cluster-autoscaler
+            resources:
+              limits:
+                cpu: 100m
+                memory: 300Mi
+              requests:
+                cpu: 100m
+                memory: 300Mi
+            command:
+            - ./cluster-autoscaler
+            - --v=4
+            - --stderrthreshold=info
+            - --cloud-provider=aws
+            - --skip-nodes-with-local-storage=false
+            - --expander=least-waste
+            - --node-group-auto-discovery=asg:tag=k8s.io/cluster-autoscaler/enabled,k8s.io/cluster-autoscaler/vehicle-prediction-cluster
+            - --balance-similar-node-groups
+            - --scale-down-enabled=true
+            - --scale-down-delay-after-add=10m
+            - --scale-down-unneeded-time=10m
+            - --scale-down-utilization-threshold=0.5
+            - --max-node-provision-time=15m
+            env:
+            - name: AWS_REGION
+              value: us-west-2
+
+---
+# Pod Disruption Budget for High Availability
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: vehicle-prediction-api-pdb
+  namespace: vehicle-prediction
+spec:
+  minAvailable: 2
+  selector:
+    matchLabels:
+      app: vehicle-prediction-api
+
+---
+# Database Scaling Configuration
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: postgresql-hpa
+  namespace: vehicle-prediction
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: StatefulSet
+    name: postgresql
+  minReplicas: 1
+  maxReplicas: 3
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 75
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 85
+  behavior:
+    scaleDown:
+      stabilizationWindowSeconds: 600
+      policies:
+      - type: Pods
+        value: 1
+        periodSeconds: 300
+    scaleUp:
+      stabilizationWindowSeconds: 300
+      policies:
+      - type: Pods
+        value: 1
+        periodSeconds: 180
+
+---
+# Redis Scaling Configuration
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: redis-hpa
+  namespace: vehicle-prediction
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: redis
+  minReplicas: 1
+  maxReplicas: 5
+  metrics:
+  - type: Resource
+    resource:
+      name: cpu
+      target:
+        type: Utilization
+        averageUtilization: 70
+  - type: Resource
+    resource:
+      name: memory
+      target:
+        type: Utilization
+        averageUtilization: 80
+  # Custom metric: Redis connections
+  - type: Pods
+    pods:
+      metric:
+        name: redis_connected_clients
+      target:
+        type: AverageValue
+        averageValue: "100"
+
+---
+# Karpenter Node Provisioning (AWS)
+apiVersion: karpenter.sh/v1alpha5
+kind: Provisioner
+metadata:
+  name: vehicle-prediction-provisioner
+spec:
+  # Resource limits for cost control
+  limits:
+    resources:
+      cpu: 1000
+      memory: 1000Gi
+  
+  # Node requirements
+  requirements:
+    - key: karpenter.sh/capacity-type
+      operator: In
+      values: ["spot", "on-demand"]
+    - key: node.kubernetes.io/instance-type
+      operator: In
+      values: ["t3.medium", "t3.large", "t3.xlarge", "m5.large", "m5.xlarge", "c5.large", "c5.xlarge"]
+    - key: kubernetes.io/arch
+      operator: In
+      values: ["amd64"]
+  
+  # Taints for workload isolation
+  taints:
+    - key: vehicle-prediction
+      value: "true"
+      effect: NoSchedule
+  
+  # Node properties
+  startupTaints:
+    - key: vehicle-prediction/initializing
+      value: "true"
+      effect: NoSchedule
+  
+  # Provisioning settings
+  ttlSecondsAfterEmpty: 30
+  ttlSecondsUntilExpired: 2592000 # 30 days
+  
+  # User data for node initialization
+  userData: |
+    #!/bin/bash
+    /etc/eks/bootstrap.sh vehicle-prediction-cluster
+    
+    # Install CloudWatch agent
+    wget https://s3.amazonaws.com/amazoncloudwatch-agent/amazon_linux/amd64/latest/amazon-cloudwatch-agent.rpm
+    rpm -U ./amazon-cloudwatch-agent.rpm
+    
+    # Configure monitoring
+    cat > /opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json << EOF
+    {
+      "metrics": {
+        "namespace": "VehiclePrediction/Nodes",
+        "metrics_collected": {
+          "cpu": {
+            "measurement": ["cpu_usage_idle", "cpu_usage_iowait"],
+            "metrics_collection_interval": 60
+          },
+          "disk": {
+            "measurement": ["used_percent"],
+            "metrics_collection_interval": 60,
+            "resources": ["*"]
+          },
+          "mem": {
+            "measurement": ["mem_used_percent"],
+            "metrics_collection_interval": 60
+          }
+        }
+      }
+    }
+    EOF
+    
+    /opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl -a fetch-config -m ec2 -c file:/opt/aws/amazon-cloudwatch-agent/etc/amazon-cloudwatch-agent.json -s
+
+---
+# KEDA ScaledObject for Event-Driven Scaling
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: vehicle-prediction-scaler
+  namespace: vehicle-prediction
+spec:
+  scaleTargetRef:
+    name: vehicle-prediction-api
+  pollingInterval: 30
+  cooldownPeriod: 300
+  idleReplicaCount: 2
+  minReplicaCount: 3
+  maxReplicaCount: 100
+  triggers:
+  # Scale based on Prometheus metrics
+  - type: prometheus
+    metadata:
+      serverAddress: http://prometheus.monitoring.svc.cluster.local:9090
+      metricName: http_requests_per_second
+      threshold: '100'
+      query: sum(rate(http_requests_total{job="vehicle-prediction-api"}[1m]))
+  # Scale based on Redis queue length
+  - type: redis
+    metadata:
+      address: redis.vehicle-prediction.svc.cluster.local:6379
+      listName: prediction_queue
+      listLength: '10'
+  # Scale based on AWS SQS queue (if using external queue)
+  - type: aws-sqs-queue
+    metadata:
+      queueURL: https://sqs.us-west-2.amazonaws.com/123456789012/vehicle-prediction-queue
+      queueLength: '30'
+      awsRegion: us-west-2
+    authenticationRef:
+      name: keda-aws-credentials
+
+---
+# Custom Resource for ML Model Scaling
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: mlmodelscalers.scaling.vehicleprediction.io
+spec:
+  group: scaling.vehicleprediction.io
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            properties:
+              modelName:
+                type: string
+              minReplicas:
+                type: integer
+                minimum: 1
+              maxReplicas:
+                type: integer
+                minimum: 1
+              targetAccuracy:
+                type: number
+                minimum: 0.0
+                maximum: 1.0
+              targetLatency:
+                type: string
+              scaleMetrics:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    name:
+                      type: string
+                    threshold:
+                      type: string
+          status:
+            type: object
+            properties:
+              currentReplicas:
+                type: integer
+              desiredReplicas:
+                type: integer
+              conditions:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    type:
+                      type: string
+                    status:
+                      type: string
+                    reason:
+                      type: string
+                    message:
+                      type: string
+  scope: Namespaced
+  names:
+    plural: mlmodelscalers
+    singular: mlmodelscaler
+    kind: MLModelScaler
+    shortNames:
+    - mls
+
+---
+# Performance Testing with Load Generation
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: vehicle-prediction-load-test
+  namespace: vehicle-prediction
+spec:
+  parallelism: 5
+  completions: 5
+  template:
+    spec:
+      containers:
+      - name: load-test
+        image: alpine/curl:latest
+        command:
+        - /bin/sh
+        - -c
+        - |
+          for i in $(seq 1 1000); do
+            curl -X POST http://vehicle-prediction-api:8000/api/v1/predict \
+              -H "Content-Type: application/json" \
+              -H "X-API-Key: test-key" \
+              -d '{
+                "make": "Toyota",
+                "model": "Camry",
+                "year": 2020,
+                "mileage": 25000,
+                "condition": "excellent"
+              }' &
+            if [ $((i % 50)) -eq 0 ]; then
+              wait
+            fi
+          done
+          wait
+      restartPolicy: Never
+  backoffLimit: 3

@@ -1,0 +1,499 @@
+# API Authentication and Authorization System for Vehicle Prediction Platform
+# JWT-based authentication with RBAC, API keys, and OAuth2 integration
+
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: auth-config
+  namespace: vehicle-prediction
+data:
+  auth-service-config.yaml: |
+    # Authentication Service Configuration
+    server:
+      port: 8080
+      host: 0.0.0.0
+    
+    jwt:
+      secret_key: ${JWT_SECRET_KEY}
+      algorithm: HS256
+      access_token_expire_minutes: 30
+      refresh_token_expire_days: 7
+      issuer: vehicle-prediction-platform
+      audience: vehicle-prediction-api
+    
+    oauth2:
+      providers:
+        google:
+          client_id: ${GOOGLE_CLIENT_ID}
+          client_secret: ${GOOGLE_CLIENT_SECRET}
+          redirect_uri: https://api.vehicle-prediction.example.com/auth/callback/google
+        github:
+          client_id: ${GITHUB_CLIENT_ID}
+          client_secret: ${GITHUB_CLIENT_SECRET}
+          redirect_uri: https://api.vehicle-prediction.example.com/auth/callback/github
+        microsoft:
+          client_id: ${MICROSOFT_CLIENT_ID}
+          client_secret: ${MICROSOFT_CLIENT_SECRET}
+          redirect_uri: https://api.vehicle-prediction.example.com/auth/callback/microsoft
+    
+    rate_limiting:
+      requests_per_minute: 60
+      requests_per_hour: 1000
+      burst_size: 10
+    
+    password_policy:
+      min_length: 8
+      require_uppercase: true
+      require_lowercase: true
+      require_numbers: true
+      require_special_chars: true
+      max_age_days: 90
+    
+    session:
+      timeout_minutes: 30
+      max_concurrent_sessions: 5
+    
+    audit:
+      log_auth_events: true
+      log_failed_attempts: true
+      log_privileged_operations: true
+
+---
+# Authentication Service Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: vehicle-auth-service
+  namespace: vehicle-prediction
+  labels:
+    app: vehicle-auth-service
+    component: authentication
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: vehicle-auth-service
+  template:
+    metadata:
+      labels:
+        app: vehicle-auth-service
+        component: authentication
+    spec:
+      containers:
+      - name: auth-service
+        image: vehicle-prediction/auth-service:latest
+        ports:
+        - containerPort: 8080
+          name: http
+        env:
+        - name: JWT_SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: auth-secrets
+              key: jwt-secret
+        - name: DATABASE_URL
+          valueFrom:
+            secretKeyRef:
+              name: auth-secrets
+              key: database-url
+        - name: REDIS_URL
+          valueFrom:
+            secretKeyRef:
+              name: auth-secrets
+              key: redis-url
+        - name: GOOGLE_CLIENT_ID
+          valueFrom:
+            secretKeyRef:
+              name: oauth-secrets
+              key: google-client-id
+        - name: GOOGLE_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: oauth-secrets
+              key: google-client-secret
+        volumeMounts:
+        - name: auth-config
+          mountPath: /app/config
+        - name: auth-certs
+          mountPath: /app/certs
+        resources:
+          requests:
+            memory: "256Mi"
+            cpu: "200m"
+          limits:
+            memory: "512Mi"
+            cpu: "500m"
+        livenessProbe:
+          httpGet:
+            path: /health
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 10
+        readinessProbe:
+          httpGet:
+            path: /ready
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 5
+      volumes:
+      - name: auth-config
+        configMap:
+          name: auth-config
+      - name: auth-certs
+        secret:
+          secretName: auth-certificates
+
+---
+# Auth Service Service
+apiVersion: v1
+kind: Service
+metadata:
+  name: vehicle-auth-service
+  namespace: vehicle-prediction
+  labels:
+    app: vehicle-auth-service
+spec:
+  selector:
+    app: vehicle-auth-service
+  ports:
+  - port: 8080
+    targetPort: 8080
+    name: http
+  type: ClusterIP
+
+---
+# RBAC Configuration
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: vehicle-prediction-admin
+rules:
+- apiGroups: [""]
+  resources: ["*"]
+  verbs: ["*"]
+- apiGroups: ["apps"]
+  resources: ["*"]
+  verbs: ["*"]
+- apiGroups: ["autoscaling"]
+  resources: ["*"]
+  verbs: ["*"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: vehicle-prediction-developer
+rules:
+- apiGroups: [""]
+  resources: ["pods", "services", "configmaps"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["apps"]
+  resources: ["deployments", "replicasets"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: [""]
+  resources: ["pods/log"]
+  verbs: ["get", "list"]
+
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: vehicle-prediction-readonly
+rules:
+- apiGroups: [""]
+  resources: ["pods", "services"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["get", "list", "watch"]
+
+---
+# OAuth2 Proxy for Additional Security
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: oauth2-proxy
+  namespace: vehicle-prediction
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: oauth2-proxy
+  template:
+    metadata:
+      labels:
+        app: oauth2-proxy
+    spec:
+      containers:
+      - name: oauth2-proxy
+        image: quay.io/oauth2-proxy/oauth2-proxy:latest
+        ports:
+        - containerPort: 4180
+        env:
+        - name: OAUTH2_PROXY_PROVIDER
+          value: google
+        - name: OAUTH2_PROXY_CLIENT_ID
+          valueFrom:
+            secretKeyRef:
+              name: oauth-secrets
+              key: google-client-id
+        - name: OAUTH2_PROXY_CLIENT_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: oauth-secrets
+              key: google-client-secret
+        - name: OAUTH2_PROXY_COOKIE_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: oauth-secrets
+              key: cookie-secret
+        - name: OAUTH2_PROXY_EMAIL_DOMAINS
+          value: "*"
+        - name: OAUTH2_PROXY_UPSTREAMS
+          value: http://vehicle-prediction-api:8000
+        - name: OAUTH2_PROXY_HTTP_ADDRESS
+          value: 0.0.0.0:4180
+
+---
+# API Gateway with Authentication
+apiVersion: networking.istio.io/v1beta1
+kind: AuthorizationPolicy
+metadata:
+  name: vehicle-prediction-authz
+  namespace: vehicle-prediction
+spec:
+  selector:
+    matchLabels:
+      app: vehicle-prediction-api
+  rules:
+  # Allow health checks without authentication
+  - to:
+    - operation:
+        paths: ["/health", "/metrics"]
+  # Require JWT for API endpoints
+  - to:
+    - operation:
+        paths: ["/api/v1/*"]
+    when:
+    - key: request.auth.claims[iss]
+      values: ["vehicle-prediction-platform"]
+    - key: request.auth.claims[aud]
+      values: ["vehicle-prediction-api"]
+  # Admin endpoints require specific role
+  - to:
+    - operation:
+        paths: ["/api/v1/admin/*"]
+    when:
+    - key: request.auth.claims[role]
+      values: ["admin"]
+
+---
+# Request Authentication Policy
+apiVersion: security.istio.io/v1beta1
+kind: RequestAuthentication
+metadata:
+  name: vehicle-prediction-jwt
+  namespace: vehicle-prediction
+spec:
+  selector:
+    matchLabels:
+      app: vehicle-prediction-api
+  jwtRules:
+  - issuer: vehicle-prediction-platform
+    audiences:
+    - vehicle-prediction-api
+    jwksUri: https://api.vehicle-prediction.example.com/auth/.well-known/jwks.json
+    forwardOriginalToken: true
+
+---
+# Secrets for Authentication
+apiVersion: v1
+kind: Secret
+metadata:
+  name: auth-secrets
+  namespace: vehicle-prediction
+type: Opaque
+data:
+  # Base64 encoded values (replace with actual secrets)
+  jwt-secret: cGxlYXNlLWNoYW5nZS10aGlzLXNlY3JldC1rZXk=
+  database-url: cG9zdGdyZXNxbDovL3VzZXI6cGFzc0Bwb3N0Z3Jlc3FsOjU0MzIvYXV0aGRi
+  redis-url: cmVkaXM6Ly9yZWRpczozNjM3OS8w
+
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: oauth-secrets
+  namespace: vehicle-prediction
+type: Opaque
+data:
+  # Replace with actual OAuth provider credentials
+  google-client-id: eW91ci1nb29nbGUtY2xpZW50LWlk
+  google-client-secret: eW91ci1nb29nbGUtY2xpZW50LXNlY3JldA==
+  github-client-id: eW91ci1naXRodWItY2xpZW50LWlk
+  github-client-secret: eW91ci1naXRodWItY2xpZW50LXNlY3JldA==
+  microsoft-client-id: eW91ci1taWNyb3NvZnQtY2xpZW50LWlk
+  microsoft-client-secret: eW91ci1taWNyb3NvZnQtY2xpZW50LXNlY3JldA==
+  cookie-secret: Y29va2llLXNlY3JldC1tdXN0LWJlLTMyLWJ5dGVz
+
+---
+# API Key Management
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: api-key-config
+  namespace: vehicle-prediction
+data:
+  api-keys.yaml: |
+    # API Key Configuration
+    keys:
+      # Development keys
+      - name: "dev-key-1"
+        key: "dev_ak_1234567890abcdef"
+        permissions: ["predict", "health"]
+        rate_limit: 100
+        expires: "2025-12-31"
+        user: "developer@company.com"
+      
+      # Production keys
+      - name: "prod-partner-1"
+        key: "prod_ak_abcdef1234567890"
+        permissions: ["predict", "batch_predict"]
+        rate_limit: 1000
+        expires: "2026-12-31"
+        user: "partner@company.com"
+      
+      # Admin keys
+      - name: "admin-key"
+        key: "admin_ak_fedcba0987654321"
+        permissions: ["*"]
+        rate_limit: 10000
+        expires: "2025-06-30"
+        user: "admin@company.com"
+    
+    # Permission definitions
+    permissions:
+      predict:
+        description: "Access to prediction endpoints"
+        endpoints: ["/api/v1/predict"]
+      batch_predict:
+        description: "Access to batch prediction endpoints"
+        endpoints: ["/api/v1/batch-predict"]
+      health:
+        description: "Access to health check endpoints"
+        endpoints: ["/health", "/metrics"]
+      admin:
+        description: "Administrative access"
+        endpoints: ["/api/v1/admin/*"]
+
+---
+# Certificate Management
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: letsencrypt-prod
+spec:
+  acme:
+    server: https://acme-v02.api.letsencrypt.org/directory
+    email: admin@vehicle-prediction.example.com
+    privateKeySecretRef:
+      name: letsencrypt-prod
+    solvers:
+    - http01:
+        ingress:
+          class: nginx
+
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: vehicle-prediction-tls
+  namespace: vehicle-prediction
+spec:
+  secretName: vehicle-prediction-tls
+  issuerRef:
+    name: letsencrypt-prod
+    kind: ClusterIssuer
+  dnsNames:
+  - api.vehicle-prediction.example.com
+  - vehicle-prediction.example.com
+
+---
+# Security Policies
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: security-policies
+  namespace: vehicle-prediction
+data:
+  security-policy.yaml: |
+    # Security Configuration
+    authentication:
+      require_mfa: true
+      max_login_attempts: 5
+      lockout_duration_minutes: 15
+      password_reset_token_ttl_hours: 1
+    
+    authorization:
+      default_role: "user"
+      role_hierarchy:
+        admin: ["developer", "user"]
+        developer: ["user"]
+        user: []
+    
+    audit:
+      log_all_requests: true
+      log_failed_auth: true
+      log_privileged_operations: true
+      retention_days: 90
+    
+    compliance:
+      gdpr_enabled: true
+      data_retention_days: 365
+      anonymize_logs: true
+    
+    threats:
+      enable_rate_limiting: true
+      enable_ddos_protection: true
+      enable_sql_injection_detection: true
+      enable_xss_protection: true
+
+---
+# WAF (Web Application Firewall) Configuration
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: waf-config
+  namespace: vehicle-prediction
+data:
+  waf-rules.yaml: |
+    # ModSecurity Core Rule Set
+    rules:
+      # SQL Injection Protection
+      - id: 100001
+        phase: 2
+        pattern: "(?i:select|union|insert|delete|update|drop|create|alter|exec|script)"
+        action: "deny"
+        message: "Potential SQL injection detected"
+      
+      # XSS Protection
+      - id: 100002
+        phase: 2
+        pattern: "(?i:<script|javascript:|vbscript:|onload=|onerror=)"
+        action: "deny"
+        message: "Potential XSS attack detected"
+      
+      # Directory Traversal
+      - id: 100003
+        phase: 2
+        pattern: "(?i:\.\./|\.\.\)"
+        action: "deny"
+        message: "Directory traversal attempt detected"
+      
+      # Rate Limiting
+      - id: 100004
+        phase: 1
+        action: "rate_limit"
+        threshold: 100
+        window: 60
+        message: "Rate limit exceeded"

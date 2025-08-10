@@ -1,0 +1,408 @@
+# Kubernetes Deployment for ELK Stack (Elasticsearch, Logstash, Kibana) + Fluentd
+# Complete logging infrastructure for Vehicle Price Prediction Platform
+
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: logging
+
+---
+# Elasticsearch ConfigMap
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: elasticsearch-config
+  namespace: logging
+data:
+  elasticsearch.yml: |
+    cluster.name: vehicle-prediction-logging
+    node.name: ${HOSTNAME}
+    node.roles: [master, data, ingest]
+    network.host: 0.0.0.0
+    http.port: 9200
+    transport.port: 9300
+    discovery.type: single-node
+    path.data: /usr/share/elasticsearch/data
+    path.logs: /usr/share/elasticsearch/logs
+    bootstrap.memory_lock: true
+    xpack.security.enabled: false
+    xpack.monitoring.collection.enabled: true
+    indices.memory.index_buffer_size: 20%
+    thread_pool.write.queue_size: 1000
+
+---
+# Fluentd ConfigMap
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: fluentd-config
+  namespace: logging
+data:
+  fluent.conf: |
+    <source>
+      @type tail
+      @id vehicle_prediction_api_logs
+      tag kubernetes.vehicle-prediction.api
+      path /var/log/containers/*vehicle-prediction-api*.log
+      pos_file /var/log/fluentd-containers-vehicle-api.log.pos
+      read_from_head true
+      <parse>
+        @type kubernetes
+      </parse>
+    </source>
+
+    <source>
+      @type tail
+      @id all_pod_logs
+      tag kubernetes.pod.**
+      path /var/log/containers/*.log
+      pos_file /var/log/fluentd-containers-all.log.pos
+      read_from_head true
+      <parse>
+        @type kubernetes
+      </parse>
+    </source>
+
+    <source>
+      @type systemd
+      @id kubelet_logs
+      tag node.kubelet
+      path /var/log/journal
+      matches [{"_SYSTEMD_UNIT": "kubelet.service"}]
+      read_from_head true
+    </source>
+
+    <source>
+      @type systemd
+      @id kube_apiserver_logs
+      tag cluster.kube-apiserver
+      path /var/log/journal
+      matches [{"_SYSTEMD_UNIT": "kube-apiserver.service"}]
+      read_from_head true
+    </source>
+
+    <filter kubernetes.**>
+      @type kubernetes_metadata
+      kubernetes_url "#{ENV['FLUENT_FILTER_KUBERNETES_URL'] || 'https://' + ENV['KUBERNETES_SERVICE_HOST'] + ':' + ENV['KUBERNETES_SERVICE_PORT'] + '/api'}"
+      verify_ssl "#{ENV['KUBERNETES_VERIFY_SSL'] || true}"
+      ca_file "#{ENV['KUBERNETES_CA_FILE']}"
+      merge_json_log true
+      preserve_json_log true
+    </filter>
+
+    <filter **>
+      @type record_transformer
+      enable_ruby true
+      <record>
+        log_level ${record.dig("level") || "INFO"}
+        environment "#{ENV['ENVIRONMENT'] || 'production'}"
+        cluster_name "#{ENV['CLUSTER_NAME'] || 'vehicle-prediction-platform'}"
+        node_name "#{ENV['NODE_NAME'] || Socket.gethostname}"
+      </record>
+    </filter>
+
+    <match kubernetes.vehicle-prediction.**>
+      @type elasticsearch
+      host elasticsearch.logging.svc.cluster.local
+      port 9200
+      index_name vehicle-prediction-app-logs-%Y.%m.%d
+      type_name _doc
+      include_tag_key true
+      <buffer time>
+        @type file
+        path /var/log/fluentd-buffers/kubernetes-application.buffer
+        timekey 3600
+        timekey_wait 10m
+        flush_interval 30s
+      </buffer>
+    </match>
+
+    <match kubernetes.pod.**>
+      @type elasticsearch
+      host elasticsearch.logging.svc.cluster.local
+      port 9200
+      index_name vehicle-prediction-pod-logs-%Y.%m.%d
+      type_name _doc
+      include_tag_key true
+      <buffer time>
+        @type file
+        path /var/log/fluentd-buffers/kubernetes-pod.buffer
+        timekey 3600
+        flush_interval 60s
+      </buffer>
+    </match>
+
+    <match node.**>
+      @type elasticsearch
+      host elasticsearch.logging.svc.cluster.local
+      port 9200
+      index_name vehicle-prediction-node-logs-%Y.%m.%d
+      type_name _doc
+      include_tag_key true
+      <buffer time>
+        @type file
+        path /var/log/fluentd-buffers/node.buffer
+        timekey 3600
+        flush_interval 60s
+      </buffer>
+    </match>
+
+    <match cluster.**>
+      @type elasticsearch
+      host elasticsearch.logging.svc.cluster.local
+      port 9200
+      index_name vehicle-prediction-cluster-logs-%Y.%m.%d
+      type_name _doc
+      include_tag_key true
+      <buffer time>
+        @type file
+        path /var/log/fluentd-buffers/cluster.buffer
+        timekey 3600
+        flush_interval 60s
+      </buffer>
+    </match>
+
+---
+# Elasticsearch StatefulSet
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: elasticsearch
+  namespace: logging
+spec:
+  serviceName: elasticsearch
+  replicas: 1
+  selector:
+    matchLabels:
+      app: elasticsearch
+  template:
+    metadata:
+      labels:
+        app: elasticsearch
+    spec:
+      containers:
+      - name: elasticsearch
+        image: docker.elastic.co/elasticsearch/elasticsearch:8.11.0
+        env:
+        - name: ES_JAVA_OPTS
+          value: "-Xms1g -Xmx1g"
+        - name: ELASTIC_PASSWORD
+          value: "elastic123"
+        - name: xpack.security.enabled
+          value: "false"
+        - name: discovery.type
+          value: "single-node"
+        ports:
+        - containerPort: 9200
+          name: rest
+        - containerPort: 9300
+          name: inter-node
+        resources:
+          requests:
+            cpu: 500m
+            memory: 2Gi
+          limits:
+            cpu: 1000m
+            memory: 4Gi
+        volumeMounts:
+        - name: elasticsearch-data
+          mountPath: /usr/share/elasticsearch/data
+        - name: elasticsearch-config
+          mountPath: /usr/share/elasticsearch/config/elasticsearch.yml
+          subPath: elasticsearch.yml
+      volumes:
+      - name: elasticsearch-config
+        configMap:
+          name: elasticsearch-config
+      initContainers:
+      - name: increase-vm-max-map
+        image: busybox:1.35
+        command: ["sysctl", "-w", "vm.max_map_count=262144"]
+        securityContext:
+          privileged: true
+  volumeClaimTemplates:
+  - metadata:
+      name: elasticsearch-data
+    spec:
+      accessModes: ["ReadWriteOnce"]
+      resources:
+        requests:
+          storage: 10Gi
+
+---
+# Kibana Deployment
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: kibana
+  namespace: logging
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: kibana
+  template:
+    metadata:
+      labels:
+        app: kibana
+    spec:
+      containers:
+      - name: kibana
+        image: docker.elastic.co/kibana/kibana:8.11.0
+        env:
+        - name: ELASTICSEARCH_HOSTS
+          value: "http://elasticsearch:9200"
+        - name: ELASTICSEARCH_USERNAME
+          value: "elastic"
+        - name: ELASTICSEARCH_PASSWORD
+          value: "elastic123"
+        - name: xpack.security.enabled
+          value: "false"
+        ports:
+        - containerPort: 5601
+        resources:
+          requests:
+            cpu: 200m
+            memory: 512Mi
+          limits:
+            cpu: 500m
+            memory: 1Gi
+
+---
+# Fluentd DaemonSet
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: fluentd
+  namespace: logging
+spec:
+  selector:
+    matchLabels:
+      name: fluentd
+  template:
+    metadata:
+      labels:
+        name: fluentd
+    spec:
+      serviceAccountName: fluentd
+      containers:
+      - name: fluentd
+        image: fluent/fluentd-kubernetes-daemonset:v1.16-debian-elasticsearch7-1
+        env:
+        - name: FLUENT_ELASTICSEARCH_HOST
+          value: "elasticsearch.logging.svc.cluster.local"
+        - name: FLUENT_ELASTICSEARCH_PORT
+          value: "9200"
+        - name: FLUENT_ELASTICSEARCH_SCHEME
+          value: "http"
+        - name: FLUENTD_SYSTEMD_CONF
+          value: "disable"
+        - name: FLUENT_CONTAINER_TAIL_EXCLUDE_PATH
+          value: /var/log/containers/fluent*
+        - name: K8S_NODE_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: spec.nodeName
+        resources:
+          requests:
+            cpu: 100m
+            memory: 128Mi
+          limits:
+            cpu: 200m
+            memory: 256Mi
+        volumeMounts:
+        - name: varlog
+          mountPath: /var/log
+        - name: varlibdockercontainers
+          mountPath: /var/lib/docker/containers
+          readOnly: true
+        - name: journal
+          mountPath: /var/log/journal
+          readOnly: true
+        - name: fluentd-config
+          mountPath: /fluentd/etc/fluent.conf
+          subPath: fluent.conf
+      terminationGracePeriodSeconds: 30
+      volumes:
+      - name: varlog
+        hostPath:
+          path: /var/log
+      - name: varlibdockercontainers
+        hostPath:
+          path: /var/lib/docker/containers
+      - name: journal
+        hostPath:
+          path: /var/log/journal
+      - name: fluentd-config
+        configMap:
+          name: fluentd-config
+
+---
+# Services
+apiVersion: v1
+kind: Service
+metadata:
+  name: elasticsearch
+  namespace: logging
+spec:
+  selector:
+    app: elasticsearch
+  ports:
+  - name: rest
+    port: 9200
+    targetPort: 9200
+  - name: inter-node
+    port: 9300
+    targetPort: 9300
+  type: ClusterIP
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: kibana
+  namespace: logging
+spec:
+  selector:
+    app: kibana
+  ports:
+  - port: 5601
+    targetPort: 5601
+  type: LoadBalancer
+
+---
+# ServiceAccount for Fluentd
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: fluentd
+  namespace: logging
+
+---
+# ClusterRole for Fluentd
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: fluentd
+rules:
+- apiGroups: [""]
+  resources:
+  - namespaces
+  - pods
+  - pods/logs
+  verbs: ["get", "list", "watch"]
+
+---
+# ClusterRoleBinding for Fluentd
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: fluentd
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: fluentd
+subjects:
+- kind: ServiceAccount
+  name: fluentd
+  namespace: logging

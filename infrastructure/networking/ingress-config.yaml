@@ -1,0 +1,360 @@
+# Ingress Controller Configuration for Vehicle Prediction Platform
+# NGINX Ingress with SSL termination, rate limiting, and load balancing
+
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: vehicle-prediction-ingress
+  namespace: vehicle-prediction
+  annotations:
+    # NGINX Ingress Controller
+    kubernetes.io/ingress.class: nginx
+    nginx.ingress.kubernetes.io/rewrite-target: /
+    
+    # SSL Configuration
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+    nginx.ingress.kubernetes.io/ssl-redirect: "true"
+    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
+    
+    # Rate Limiting
+    nginx.ingress.kubernetes.io/rate-limit-connections: "100"
+    nginx.ingress.kubernetes.io/rate-limit-requests-per-second: "20"
+    nginx.ingress.kubernetes.io/rate-limit-window: "1m"
+    
+    # Load Balancing
+    nginx.ingress.kubernetes.io/load-balance: "round_robin"
+    nginx.ingress.kubernetes.io/upstream-hash-by: "$request_uri"
+    
+    # CORS Configuration
+    nginx.ingress.kubernetes.io/enable-cors: "true"
+    nginx.ingress.kubernetes.io/cors-allow-origin: "https://vehicle-prediction.example.com"
+    nginx.ingress.kubernetes.io/cors-allow-methods: "GET, POST, PUT, DELETE, OPTIONS"
+    nginx.ingress.kubernetes.io/cors-allow-headers: "DNT,X-CustomHeader,Keep-Alive,User-Agent,X-Requested-With,If-Modified-Since,Cache-Control,Content-Type,Authorization,X-API-Key,X-Correlation-ID"
+    
+    # Request Size Limits
+    nginx.ingress.kubernetes.io/proxy-body-size: "10m"
+    nginx.ingress.kubernetes.io/client-max-body-size: "10m"
+    
+    # Timeout Configuration
+    nginx.ingress.kubernetes.io/proxy-connect-timeout: "60"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "60"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "60"
+    
+    # Security Headers
+    nginx.ingress.kubernetes.io/configuration-snippet: |
+      more_set_headers "X-Frame-Options: DENY";
+      more_set_headers "X-Content-Type-Options: nosniff";
+      more_set_headers "X-XSS-Protection: 1; mode=block";
+      more_set_headers "Strict-Transport-Security: max-age=31536000; includeSubDomains";
+      more_set_headers "Content-Security-Policy: default-src 'self'";
+      more_set_headers "Referrer-Policy: strict-origin-when-cross-origin";
+    
+    # Health Check Configuration
+    nginx.ingress.kubernetes.io/backend-protocol: "HTTP"
+    nginx.ingress.kubernetes.io/health-check-path: "/health"
+    nginx.ingress.kubernetes.io/health-check-interval: "30s"
+    
+spec:
+  tls:
+  - hosts:
+    - api.vehicle-prediction.example.com
+    - vehicle-prediction.example.com
+    secretName: vehicle-prediction-tls
+  rules:
+  - host: api.vehicle-prediction.example.com
+    http:
+      paths:
+      # API Gateway Routes
+      - path: /api/v1/predict
+        pathType: Prefix
+        backend:
+          service:
+            name: vehicle-prediction-api
+            port:
+              number: 8000
+      - path: /api/v1/health
+        pathType: Prefix
+        backend:
+          service:
+            name: vehicle-prediction-api
+            port:
+              number: 8000
+      - path: /api/v1/metrics
+        pathType: Prefix
+        backend:
+          service:
+            name: vehicle-prediction-api
+            port:
+              number: 8000
+      - path: /api/v1/docs
+        pathType: Prefix
+        backend:
+          service:
+            name: vehicle-prediction-api
+            port:
+              number: 8000
+      # Authentication Service
+      - path: /auth
+        pathType: Prefix
+        backend:
+          service:
+            name: vehicle-auth-service
+            port:
+              number: 8080
+  - host: vehicle-prediction.example.com
+    http:
+      paths:
+      # Frontend Application
+      - path: /
+        pathType: Prefix
+        backend:
+          service:
+            name: vehicle-prediction-frontend
+            port:
+              number: 80
+
+---
+# Network Policies for Security
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: vehicle-prediction-network-policy
+  namespace: vehicle-prediction
+spec:
+  podSelector:
+    matchLabels:
+      app: vehicle-prediction-api
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  # Allow traffic from ingress controller
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: ingress-nginx
+    ports:
+    - protocol: TCP
+      port: 8000
+  # Allow traffic from monitoring namespace
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          name: monitoring
+    ports:
+    - protocol: TCP
+      port: 8000
+  # Allow traffic from same namespace
+  - from:
+    - podSelector: {}
+    ports:
+    - protocol: TCP
+      port: 8000
+  egress:
+  # Allow DNS resolution
+  - to: []
+    ports:
+    - protocol: UDP
+      port: 53
+  # Allow HTTPS outbound
+  - to: []
+    ports:
+    - protocol: TCP
+      port: 443
+  # Allow database connections
+  - to:
+    - podSelector:
+        matchLabels:
+          app: postgresql
+    ports:
+    - protocol: TCP
+      port: 5432
+  # Allow Redis connections
+  - to:
+    - podSelector:
+        matchLabels:
+          app: redis
+    ports:
+    - protocol: TCP
+      port: 6379
+
+---
+# Service Mesh Configuration (Istio)
+apiVersion: networking.istio.io/v1beta1
+kind: VirtualService
+metadata:
+  name: vehicle-prediction-vs
+  namespace: vehicle-prediction
+spec:
+  hosts:
+  - api.vehicle-prediction.example.com
+  gateways:
+  - vehicle-prediction-gateway
+  http:
+  # API Versioning
+  - match:
+    - uri:
+        prefix: /api/v1/
+    route:
+    - destination:
+        host: vehicle-prediction-api
+        port:
+          number: 8000
+    timeout: 30s
+    retries:
+      attempts: 3
+      perTryTimeout: 10s
+    fault:
+      delay:
+        percentage:
+          value: 0.1
+        fixedDelay: 5s
+  # Authentication routes
+  - match:
+    - uri:
+        prefix: /auth/
+    route:
+    - destination:
+        host: vehicle-auth-service
+        port:
+          number: 8080
+    timeout: 15s
+
+---
+apiVersion: networking.istio.io/v1beta1
+kind: Gateway
+metadata:
+  name: vehicle-prediction-gateway
+  namespace: vehicle-prediction
+spec:
+  selector:
+    istio: ingressgateway
+  servers:
+  - port:
+      number: 80
+      name: http
+      protocol: HTTP
+    hosts:
+    - api.vehicle-prediction.example.com
+    tls:
+      httpsRedirect: true
+  - port:
+      number: 443
+      name: https
+      protocol: HTTPS
+    tls:
+      mode: SIMPLE
+      credentialName: vehicle-prediction-tls
+    hosts:
+    - api.vehicle-prediction.example.com
+
+---
+# Destination Rules for Load Balancing
+apiVersion: networking.istio.io/v1beta1
+kind: DestinationRule
+metadata:
+  name: vehicle-prediction-api-dr
+  namespace: vehicle-prediction
+spec:
+  host: vehicle-prediction-api
+  trafficPolicy:
+    loadBalancer:
+      simple: LEAST_CONN
+    connectionPool:
+      tcp:
+        maxConnections: 100
+      http:
+        http1MaxPendingRequests: 50
+        http2MaxRequests: 100
+        maxRequestsPerConnection: 10
+        maxRetries: 3
+        consecutiveGatewayErrors: 5
+        interval: 30s
+        baseEjectionTime: 30s
+    outlierDetection:
+      consecutiveGatewayErrors: 3
+      interval: 30s
+      baseEjectionTime: 30s
+      maxEjectionPercent: 50
+
+---
+# Load Balancer Service Configuration
+apiVersion: v1
+kind: Service
+metadata:
+  name: vehicle-prediction-api-lb
+  namespace: vehicle-prediction
+  annotations:
+    # AWS Load Balancer Controller
+    service.beta.kubernetes.io/aws-load-balancer-type: nlb
+    service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
+    service.beta.kubernetes.io/aws-load-balancer-cross-zone-load-balancing-enabled: "true"
+    service.beta.kubernetes.io/aws-load-balancer-backend-protocol: http
+    service.beta.kubernetes.io/aws-load-balancer-ssl-cert: arn:aws:acm:region:account:certificate/cert-id
+    service.beta.kubernetes.io/aws-load-balancer-ssl-ports: https
+    
+    # Azure Load Balancer
+    service.beta.kubernetes.io/azure-load-balancer-resource-group: vehicle-prediction-rg
+    
+    # GCP Load Balancer
+    cloud.google.com/load-balancer-type: External
+spec:
+  type: LoadBalancer
+  selector:
+    app: vehicle-prediction-api
+  ports:
+  - name: http
+    port: 80
+    targetPort: 8000
+    protocol: TCP
+  - name: https
+    port: 443
+    targetPort: 8000
+    protocol: TCP
+  sessionAffinity: ClientIP
+  sessionAffinityConfig:
+    clientIP:
+      timeoutSeconds: 10800
+
+---
+# CDN Configuration (CloudFlare/AWS CloudFront)
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cdn-config
+  namespace: vehicle-prediction
+data:
+  cloudflare-config.yaml: |
+    zones:
+      - zone: vehicle-prediction.example.com
+        settings:
+          ssl: strict
+          caching_level: aggressive
+          browser_cache_ttl: 14400
+          edge_cache_ttl: 7200
+          rocket_loader: true
+          minify:
+            css: true
+            js: true
+            html: true
+          compression: gzip
+          rate_limiting:
+            threshold: 1000
+            period: 60
+          security_level: medium
+          challenge_ttl: 1800
+  
+  aws-cloudfront-config.yaml: |
+    distributions:
+      - domain: api.vehicle-prediction.example.com
+        origins:
+          - domain_name: k8s-loadbalancer.region.elb.amazonaws.com
+            origin_path: /api/v1
+        behaviors:
+          - path_pattern: "/api/v1/*"
+            target_origin_id: vehicle-prediction-api
+            viewer_protocol_policy: redirect-to-https
+            compress: true
+            cache_policy_id: managed-caching-optimized
+            origin_request_policy_id: managed-cors-s3origin
+        price_class: PriceClass_100
